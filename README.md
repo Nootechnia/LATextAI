@@ -53,6 +53,15 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew check --no-daemon
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew :app:run --no-daemon
 ```
 
+## Documentación (`doc/`)
+
+| Documento | Español | English | Português | Русский |
+|---|---|---|---|---|
+| Estructura del proyecto | [PROJECT_STRUCTURE.es.md](doc/PROJECT_STRUCTURE.es.md) | [PROJECT_STRUCTURE.en.md](doc/PROJECT_STRUCTURE.en.md) | [PROJECT_STRUCTURE.pt.md](doc/PROJECT_STRUCTURE.pt.md) | [PROJECT_STRUCTURE.ru.md](doc/PROJECT_STRUCTURE.ru.md) |
+| Arquitectura UML | [ArquitecturaUML.es.md](doc/uml/ArquitecturaUML.es.md) | [ArquitecturaUML.en.md](doc/uml/ArquitecturaUML.en.md) | [ArquitecturaUML.pt.md](doc/uml/ArquitecturaUML.pt.md) | [ArquitecturaUML.ru.md](doc/uml/ArquitecturaUML.ru.md) |
+| Diagrama de Clases | [DiagramaClases.es.md](doc/uml/DiagramaClases.es.md) | [DiagramaClases.en.md](doc/uml/DiagramaClases.en.md) | [DiagramaClases.pt.md](doc/uml/DiagramaClases.pt.md) | [DiagramaClases.ru.md](doc/uml/DiagramaClases.ru.md) |
+| Diagramas de Flujo | [DiagramaFlujo.es.md](doc/uml/DiagramaFlujo.es.md) | [DiagramaFlujo.en.md](doc/uml/DiagramaFlujo.en.md) | [DiagramaFlujo.pt.md](doc/uml/DiagramaFlujo.pt.md) | [DiagramaFlujo.ru.md](doc/uml/DiagramaFlujo.ru.md) |
+
 ## Plantillas de Git
 
 - Plantilla de commit: [`.gitmessage`](.gitmessage) (se puede activar con `git config commit.template .gitmessage`)

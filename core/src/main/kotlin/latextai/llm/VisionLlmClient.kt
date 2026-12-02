@@ -25,7 +25,7 @@ class VisionLlmClient(
     private val baseUrl: String,
     private val apiKey: String = "",
     private val model: String = "local-vlm",
-    private val temperature: Double = 0.1,
+    private val temperature: Double = 0.0,
     private val maxTokens: Int = 2048,
     /** > 0: reescala/recomprime la imagen a JPEG de a lo sumo estos bytes (límite inline del proveedor). */
     private val maxImageBytes: Int = 0,
@@ -56,12 +56,8 @@ class VisionLlmClient(
         }
         val userPrompt = buildString {
             if (totalPages > 1) {
-                append("Esta imagen es la página $pageNumber de $totalPages de un mismo manuscrito. ")
-                append("Transcribí SOLO el contenido de esta página, continuando el documento sin repetir lo anterior.")
-                if (previousTail.isNotBlank()) {
-                    append("\n\nFinal del LaTeX de la página anterior (solo como contexto, NO lo repitas):\n")
-                    append(previousTail.trim())
-                }
+                append("Esta imagen es la página $pageNumber de $totalPages. ")
+                append("Transcribí LITERALMENTE y ÚNICAMENTE lo que está escrito en esta imagen, sin agregar ni completar nada que no aparezca en la hoja.")
             } else {
                 append(DEFAULT_USER_PROMPT)
             }
@@ -113,7 +109,7 @@ class VisionLlmClient(
     ): Flow<String> = flow {
         val body = buildJsonObject {
             if (model.isNotBlank()) put("model", model)
-            put("temperature", 0.1)
+            put("temperature", 0.0)
             put("max_tokens", maxOf(maxTokens, 3072))
             put("stream", true)
             putJsonArray("messages") {
@@ -186,19 +182,21 @@ class VisionLlmClient(
     }
 
     companion object {
-        const val SYSTEM_PROMPT = """Sos un transcriptor preciso de apuntes manuscritos a código LaTeX.
-Escribí únicamente el contenido del cuerpo en LaTeX, sin explicaciones fuera del código.
-Reglas clave:
-- TODA expresión matemática, límite, subíndice, superíndice, flecha u operador DEBE ir dentro de ${'$'}...${'$'} o \[...\]. Nunca escribas _, ^, \cdot, \infty ni \lim fuera de modo matemático.
-- Usá comandos LaTeX ASCII (\lim_{x \to a}, \in, \neq, \infty, \leq, \geq, \mathbb{R}) en lugar de símbolos Unicode.
-Ejemplo válido: 1) ${'$'}\lim_{x \to a} (f(x) + g(x)) = \lim_{x \to a} f(x) + \lim_{x \to a} g(x) = L_1 + L_2${'$'}."""
+        const val SYSTEM_PROMPT = """Sos un motor de transcripción OCR literal de manuscritos a código LaTeX.
+REGLAS ESTRICTAS:
+1. Transcribí ÚNICAMENTE lo que está físicamente escrito en la imagen, línea por línea y en el mismo orden.
+2. PROHIBIDO agregar, inventar, completar, demostrar, explicar, resumir, corregir o reformular contenido que no esté en la hoja. No inventes demostraciones, teoremas, ejemplos ni encabezados nuevos.
+3. Si una palabra o símbolo es realmente ilegible, escribí [ilegible] en lugar de adivinar o inventar.
+4. Devolvé únicamente el cuerpo en LaTeX (sin preámbulo, sin explicaciones ni texto fuera del código).
+5. Encerrá toda expresión matemática, subíndice, superíndice o flecha dentro de ${'$'}...${'$'} o \[...\] usando comandos LaTeX ASCII en lugar de símbolos Unicode."""
 
-        const val REPAIR_SYSTEM_PROMPT = """Sos un corrector experto de sintaxis LaTeX para pdflatex.
-Recibirás un error de pdflatex y un documento LaTeX. Corregí únicamente los errores de sintaxis (por ejemplo delimitadores ${'$'}...${'$'} faltantes, llaves o entornos sin cerrar, símbolos Unicode en modo matemático o comandos inválidos) preservando todo el contenido y las marcas % --- Página N ---.
-Devolvé únicamente el código LaTeX corregido completo, sin explicaciones ni bloques markdown."""
+        const val REPAIR_SYSTEM_PROMPT = """Sos un corrector estricto de sintaxis LaTeX para pdflatex.
+Corregí ÚNICAMENTE los errores de sintaxis reportados (delimitadores ${'$'}...${'$'} faltantes, llaves o entornos sin cerrar, comandos inválidos).
+PROHIBIDO agregar, quitar, completar, demostrar o cambiar el contenido del texto o las fórmulas originales; preservá exactamente el contenido y las marcas % --- Página N ---.
+Devolvé únicamente el código LaTeX corregido, sin explicaciones ni bloques markdown."""
 
         const val DEFAULT_USER_PROMPT =
-            "Transcribí fielmente todo el texto y las fórmulas matemáticas de esta página manuscrita a código LaTeX."
+            "Transcribí literalmente y únicamente lo que está escrito en esta hoja a código LaTeX, sin agregar ni modificar contenido."
 
         fun encodeImageAsDataUrl(imagePath: Path): String {
             val bytes = Files.readAllBytes(imagePath)

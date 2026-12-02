@@ -100,6 +100,41 @@ class VisionLlmClient(
         }
 
         val endpoint = "${baseUrl.trimEnd('/')}/chat/completions"
+        streamChatCompletion(endpoint, body).collect { emit(it) }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Pide al modelo (solo texto, sin reenviar imágenes) corregir errores de compilación LaTeX
+     * reportados por `pdflatex` / `xelatex`.
+     */
+    fun repairLatexStream(
+        brokenLatex: String,
+        compilerError: String,
+    ): Flow<String> = flow {
+        val body = buildJsonObject {
+            if (model.isNotBlank()) put("model", model)
+            put("temperature", 0.1)
+            put("max_tokens", maxOf(maxTokens, 3072))
+            put("stream", true)
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "system")
+                    put("content", REPAIR_SYSTEM_PROMPT)
+                }
+                addJsonObject {
+                    put("role", "user")
+                    put(
+                        "content",
+                        "Error de pdflatex:\n$compilerError\n\nCódigo LaTeX a corregir:\n$brokenLatex",
+                    )
+                }
+            }
+        }
+        val endpoint = "${baseUrl.trimEnd('/')}/chat/completions"
+        streamChatCompletion(endpoint, body).collect { emit(it) }
+    }.flowOn(Dispatchers.IO)
+
+    private fun streamChatCompletion(endpoint: String, body: JsonObject): Flow<String> = flow {
         client.preparePost(endpoint) {
             contentType(ContentType.Application.Json)
             if (apiKey.isNotBlank()) bearerAuth(apiKey)
@@ -119,7 +154,7 @@ class VisionLlmClient(
                 if (!delta.isNullOrEmpty()) emit(delta)
             }
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private fun parseStreamDelta(payload: String): String? = runCatching {
         val obj = json.parseToJsonElement(payload).jsonObject
@@ -152,8 +187,15 @@ class VisionLlmClient(
 
     companion object {
         const val SYSTEM_PROMPT = """Sos un transcriptor preciso de apuntes manuscritos a código LaTeX.
-Escribí únicamente el contenido del cuerpo en LaTeX, sin comentarios ni explicaciones fuera del código.
-Usá el idioma original de la hoja, ecuaciones en ${'$'}...${'$'}, \[...\] o align*, y comandos LaTeX ASCII (\to, \in, \neq, \infty, \leq, \geq, \mathbb{R}) en lugar de símbolos Unicode."""
+Escribí únicamente el contenido del cuerpo en LaTeX, sin explicaciones fuera del código.
+Reglas clave:
+- TODA expresión matemática, límite, subíndice, superíndice, flecha u operador DEBE ir dentro de ${'$'}...${'$'} o \[...\]. Nunca escribas _, ^, \cdot, \infty ni \lim fuera de modo matemático.
+- Usá comandos LaTeX ASCII (\lim_{x \to a}, \in, \neq, \infty, \leq, \geq, \mathbb{R}) en lugar de símbolos Unicode.
+Ejemplo válido: 1) ${'$'}\lim_{x \to a} (f(x) + g(x)) = \lim_{x \to a} f(x) + \lim_{x \to a} g(x) = L_1 + L_2${'$'}."""
+
+        const val REPAIR_SYSTEM_PROMPT = """Sos un corrector experto de sintaxis LaTeX para pdflatex.
+Recibirás un error de pdflatex y un documento LaTeX. Corregí únicamente los errores de sintaxis (por ejemplo delimitadores ${'$'}...${'$'} faltantes, llaves o entornos sin cerrar, símbolos Unicode en modo matemático o comandos inválidos) preservando todo el contenido y las marcas % --- Página N ---.
+Devolvé únicamente el código LaTeX corregido completo, sin explicaciones ni bloques markdown."""
 
         const val DEFAULT_USER_PROMPT =
             "Transcribí fielmente todo el texto y las fórmulas matemáticas de esta página manuscrita a código LaTeX."

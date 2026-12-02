@@ -12,7 +12,7 @@ El proyecto está organizado como un build multiproyecto de Gradle con dos módu
   - `ApiProvider` y `ConfigRefs`: soporte para proveedores `Ollama`, `NVIDIA NIM`, `Google Gemini`, `OpenAI` y `Custom`, con API keys por proveedor (`providerKeys`), expansión de referencias `{env:VAR}` / `{file:ruta}` y respaldo por variables de entorno (`NVIDIA_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY`).
   - `ConfigStore`: carga y persistencia de `AppConfig` en JSON.
 - **`local/LlamaBinaryManager.kt`**: detección de plataforma/arquitectura, consulta a releases de `ggml-org/llama.cpp`, descarga y extracción de `llama-server` en `.local/bin/llama.cpp/` con registro en `installed.json`.
-- **`local/HuggingFaceClient.kt`**: listado de archivos `.gguf` vía API de Hugging Face y descarga por chunks de 64 KB con reanudación (`.part` + cabecera HTTP `Range`) hacia `.local/models/`.
+- **`local/HuggingFaceClient.kt`**: buscador de repositorios GGUF (`/api/models`), detección de cuantizaciones, inspección de variantes `modelo + mmproj` y descarga por chunks de 64 KB con reanudación (`.part` + cabecera HTTP `Range`) hacia `.local/models/`.
 - **`local/LocalLlamaServer.kt`**: gestión del ciclo de vida de `llama-server` (`-m` y `--mmproj`), escaneo de puertos libres en `127.0.0.1`, comprobación de `/health` y `/v1/models`, y redirección de salida a `.local/logs/llama-server.log`.
 - **`llm/ImagePrep.kt` & `llm/VisionLlmClient.kt`**: escalado/compresión JPEG para límites de payload inline, codificación `data:image/...;base64,...`, streaming SSE sobre `/v1/chat/completions`, listado de modelos (`/models`) y limpieza de bloques LaTeX.
 - **`latex/LatexAssembler.kt` & `latex/LatexCompiler.kt`**: ensamblado multipágina con preámbulo unificado (`amsmath`, `amssymb`, `amsthm`, `mathtools`, `tikz`, `ulem`, entornos `theorem`, `definition`, `remark`), marcas `% --- Página N ---`, compilación con `pdflatex`/`xelatex` dentro de `.local/work/` y extracción de errores desde el `.log`.
@@ -26,7 +26,7 @@ El proyecto está organizado como un build multiproyecto de Gradle con dos módu
   1. **Manuscrito**: carga múltiple por arrastrar y soltar (`dragAndDropTarget`) o selector `JFileChooser`, lista ordenable de páginas con miniaturas y estado, vista previa ampliada y campo de indicaciones extra con botón de envío.
   2. **Código LaTeX**: editor monoespaciado editable, copia al portapapeles, guardado `.tex`, botón de compilación y panel seleccionable de errores.
   3. **PDF Resultante**: visor multipágina con zoom (`50%`–`250%`), exportación `.pdf` y apertura en visor externo.
-- **`SettingsDialog.kt`**: configuración del modo **Local** (`llama.cpp` + `Qwen2.5-VL-3B` / `Qwen2.5-VL-7B`, `-ngl`, `-c`, token HF) o **Remoto** (selector de proveedor, API key oculta, consulta de `/models` y validación).
+- **`SettingsDialog.kt`**: configuración del modo **Local** (`llama.cpp`, catálogo con `Qwen3-VL-8B` / `Qwen3-VL-4B` / `Qwen2.5-VL-3B` / `Qwen2.5-VL-7B`, buscador interactivo de repos GGUF + `mmproj` en Hugging Face, `-ngl`, `-c`, token HF) o **Remoto** (selector de proveedor, API key oculta, consulta de `/models` y validación).
 
 ## Almacenamiento local (`.local/`)
 

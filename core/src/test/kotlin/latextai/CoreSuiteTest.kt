@@ -211,6 +211,15 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `latex compiler reads logs with truncated utf8 bytes without throwing`(@TempDir tmp: Path) {
+        val log = tmp.resolve("broken.log")
+        // Simula corte de línea de pdflatex en medio de una secuencia UTF-8 de 3 bytes (p. ej. '→' = E2 86 92).
+        Files.write(log, byteArrayOf('!'.code.toByte(), ' '.code.toByte(), 0xE2.toByte(), 0x86.toByte(), '\n'.code.toByte(), 'O'.code.toByte(), 'K'.code.toByte()))
+        val text = LatexCompiler.readUtf8Lossy(log)
+        assertTrue(text.contains("!") && text.contains("OK"))
+    }
+
+    @Test
     fun `local llama server command includes vision and repeat penalty flags when supported`(@TempDir tmp: Path) {
         val cmd = latextai.local.LocalLlamaServer.buildCommand(
             binary = tmp.resolve("llama-server"),

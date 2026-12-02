@@ -85,14 +85,14 @@ class VisionLlmClient(
                     put("role", "user")
                     putJsonArray("content") {
                         addJsonObject {
-                            put("type", "text")
-                            put("text", userPrompt)
-                        }
-                        addJsonObject {
                             put("type", "image_url")
                             putJsonObject("image_url") {
                                 put("url", dataUrl)
                             }
+                        }
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", userPrompt)
                         }
                     }
                 }
@@ -151,16 +151,12 @@ class VisionLlmClient(
     }
 
     companion object {
-        const val SYSTEM_PROMPT = """Sos un experto en transcripción matemática y científica a LaTeX.
-Tu tarea es transcribir fielmente imágenes de manuscritos, apuntes escritos a mano o pizarras a código LaTeX limpio y compilable con pdflatex.
-Reglas:
-1. Devolvé ÚNICAMENTE el CUERPO del documento: NO incluyas \documentclass, \usepackage, \begin{document} ni \end{document} (el preámbulo ya existe) y no escribas explicaciones fuera del código.
-2. Ya están disponibles: amsmath, amssymb, amsthm, mathtools, xcolor, tikz, ulem (\uline, \uwave) y los entornos theorem (Teorema), definition (Definición) y remark (Observación), además de proof.
-3. Preservá la estructura del manuscrito: títulos, definiciones, teoremas, demostraciones, ecuaciones, matrices, límites, cuantificadores e intervalos.
-4. Si algo es ambiguo en la caligrafía, elegí la interpretación matemática más coherente."""
+        const val SYSTEM_PROMPT = """Sos un transcriptor preciso de apuntes manuscritos a código LaTeX.
+Escribí únicamente el contenido del cuerpo en LaTeX, sin comentarios ni explicaciones fuera del código.
+Usá el idioma original de la hoja, ecuaciones en ${'$'}...${'$'}, \[...\] o align*, y comandos LaTeX ASCII (\to, \in, \neq, \infty, \leq, \geq, \mathbb{R}) en lugar de símbolos Unicode."""
 
         const val DEFAULT_USER_PROMPT =
-            "Transcribí este manuscrito a LaTeX (solo el cuerpo del documento)."
+            "Transcribí fielmente todo el texto y las fórmulas matemáticas de esta página manuscrita a código LaTeX."
 
         fun encodeImageAsDataUrl(imagePath: Path): String {
             val bytes = Files.readAllBytes(imagePath)

@@ -151,7 +151,7 @@ data class AppConfig(
 
     // ---- LaTeX ----
     val preferredTexEngine: String = "",
-    val temperature: Double = 0.1,
+    val temperature: Double = 0.2,
     val maxTokens: Int = 2048,
     val darkTheme: Boolean = true,
 ) {

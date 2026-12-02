@@ -191,6 +191,18 @@ class AppViewModel(
         return try { client.listModels() } finally { client.close() }
     }
 
+    /** Busca repositorios GGUF en Hugging Face (estilo FunshiEngineCLI). */
+    suspend fun searchHuggingFace(query: String, sort: String, hfTokenRaw: String): List<latextai.local.HfModelHit> {
+        val token = latextai.config.ConfigRefs.resolve(hfTokenRaw)
+        return HuggingFaceClient(token).searchGgufModels(query = query, sort = sort, limit = 20)
+    }
+
+    /** Lista los archivos `.gguf` y `mmproj` disponibles en un repo de Hugging Face. */
+    suspend fun inspectHuggingFaceRepo(repo: String, hfTokenRaw: String): latextai.local.HfVisionRepoInspect {
+        val token = latextai.config.ConfigRefs.resolve(hfTokenRaw)
+        return HuggingFaceClient(token).inspectVisionRepo(repo.trim())
+    }
+
     fun toggleTheme() {
         updateConfig(config.copy(darkTheme = !config.darkTheme))
     }

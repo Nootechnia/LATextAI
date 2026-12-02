@@ -191,6 +191,26 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `assembler wraps stray math tokens and subscripts outside math mode so pdflatex succeeds`(@TempDir tmp: Path) = runBlocking {
+        val raw = """
+            Sean \(a, b, l_1, l_2 \in \mathbb{R}\); lim x->a f(x) = q. lim x->a g(x) = l_2 =>
+            1) lim x->a [f(x) + g(x)] = L_1 + L_2.
+            2) lim x->a b \cdot f(x) = b \cdot lim x->a f(x).
+            3) lim x->-\infty (f(x) \cdot g(x)) = L_1 \cdot L_2.
+            5) lim x->\infty [(f(x))^n] = ((L)^n).
+            Si f(x) = a_nx^n + ... + a_1x^1 + a_o, entonces lim x->\infty [f(x)] = P(q).
+            \label{eq_test_1}
+        """.trimIndent()
+        val body = LatexAssembler.extractBody(raw)
+        assertTrue(body.contains("\\label{eq_test_1}"), "No debe tocar _ dentro de \\label")
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(LatexAssembler.assemble(listOf(body)), "missing-dollar-fix")
+        assertTrue(res.success, "Debe compilar sin Missing $ inserted: ${res.errorSummary}")
+    }
+
+    @Test
     fun `local llama server command includes vision and repeat penalty flags when supported`(@TempDir tmp: Path) {
         val cmd = latextai.local.LocalLlamaServer.buildCommand(
             binary = tmp.resolve("llama-server"),

@@ -129,6 +129,18 @@ object ConfigRefs {
 }
 
 @Serializable
+enum class LayoutMode(val label: String) {
+    /** Transcripción literal lineal sin directivas de maquetación. */
+    LITERAL_SIMPLE("Literal simple"),
+
+    /** Transcripción literal preservando centrados, subrayados, recuadros, listas y columnas. */
+    PRESERVE_LAYOUT("Respetar diseño de hoja"),
+
+    /** Reconstrucción espacial determinista desde coordenadas bbox_2d (0..1000). */
+    SPATIAL_BBOX("Espacial por coordenadas (bbox)"),
+}
+
+@Serializable
 data class AppConfig(
     val mode: InferenceMode = InferenceMode.LOCAL,
     val activeModelId: String = "qwen25-vl-3b",
@@ -140,6 +152,7 @@ data class AppConfig(
     val localPort: Int = 8089,
     val contextSize: Int = 8192,
     val gpuLayers: Int = 0,
+    val imageMaxTokens: Int = 2048,
     val loadTimeoutMs: Long = 180_000L,
 
     // ---- REMOTE (API OpenAI-compatible multimodal) ----
@@ -149,8 +162,10 @@ data class AppConfig(
     /** API key por proveedor (id -> valor, admite `{env:VAR}` y `{file:ruta}`). */
     val providerKeys: Map<String, String> = emptyMap(),
 
-    // ---- LaTeX ----
+    // ---- LaTeX y maquetación ----
     val preferredTexEngine: String = "",
+    val layoutMode: LayoutMode = LayoutMode.PRESERVE_LAYOUT,
+    val pageBreakPerImage: Boolean = true,
     val temperature: Double = 0.0,
     val maxTokens: Int = 2048,
     val darkTheme: Boolean = true,

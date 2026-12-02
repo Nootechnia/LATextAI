@@ -33,6 +33,7 @@ class LocalLlamaServer(private val logDir: Path) {
         preferredPort: Int = 8089,
         contextSize: Int = 8192,
         gpuLayers: Int = 0,
+        imageMaxTokens: Int = 2048,
         loadTimeoutMs: Long = 180_000L,
         onStatus: (String) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
@@ -57,6 +58,7 @@ class LocalLlamaServer(private val logDir: Path) {
             port = port,
             contextSize = contextSize,
             gpuLayers = gpuLayers,
+            imageMaxTokens = imageMaxTokens,
             supportedFlags = supportedFlags,
         )
 
@@ -158,7 +160,12 @@ class LocalLlamaServer(private val logDir: Path) {
     }.getOrDefault(emptySet())
 
     companion object {
-        private val OPTIONAL_FLAGS = listOf("--image-min-tokens", "--repeat-penalty", "--repeat-last-n")
+        private val OPTIONAL_FLAGS = listOf(
+            "--image-min-tokens",
+            "--image-max-tokens",
+            "--repeat-penalty",
+            "--repeat-last-n",
+        )
 
         fun buildCommand(
             binary: Path,
@@ -167,6 +174,7 @@ class LocalLlamaServer(private val logDir: Path) {
             port: Int,
             contextSize: Int,
             gpuLayers: Int,
+            imageMaxTokens: Int = 2048,
             supportedFlags: Set<String> = emptySet(),
         ): List<String> = buildList {
             add(binary.toAbsolutePath().toString())
@@ -178,6 +186,9 @@ class LocalLlamaServer(private val logDir: Path) {
             add("-ngl"); add(gpuLayers.toString())
             if ("--image-min-tokens" in supportedFlags) {
                 add("--image-min-tokens"); add("1024")
+            }
+            if ("--image-max-tokens" in supportedFlags && imageMaxTokens >= 1024) {
+                add("--image-max-tokens"); add(imageMaxTokens.toString())
             }
             if ("--repeat-penalty" in supportedFlags) {
                 add("--repeat-penalty"); add("1.15")

@@ -229,6 +229,23 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `assembler fixes double underscore from unicode subscript, chained scripts, and unclosed display math`(@TempDir tmp: Path) = runBlocking {
+        val raw = """
+            Polinomio: (aₙxⁿ + a₁x¹ + a₀) y (\(\lim_{x \to 0} A\)_₀) y \((\lim_{x \to 0} A)_₀\).
+            \[
+            f(x) = \begin{cases} -c & x < x_0 \\ c & x > x_0 \end{cases}
+        """.trimIndent()
+        val body = LatexAssembler.extractBody(raw)
+        assertFalse(body.contains("__"), "No debe producir doble subíndice: $body")
+        assertTrue(body.contains("\\]"), "Debe cerrar \\[ truncado: $body")
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(LatexAssembler.assemble(listOf(body)), "double-sub-unclosed")
+        assertTrue(res.success, "Debe compilar sin Missing { inserted: ${res.errorSummary}")
+    }
+
+    @Test
     fun `latex compiler reads logs with truncated utf8 bytes without throwing`(@TempDir tmp: Path) {
         val log = tmp.resolve("broken.log")
         // Simula corte de línea de pdflatex en medio de una secuencia UTF-8 de 3 bytes (p. ej. '→' = E2 86 92).

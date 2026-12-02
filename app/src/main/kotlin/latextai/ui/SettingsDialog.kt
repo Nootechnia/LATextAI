@@ -21,6 +21,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import latextai.config.ApiProvider
 import latextai.config.InferenceMode
+import latextai.config.LayoutMode
 import latextai.config.VisionModelPreset
 import latextai.local.HfModelHit
 import latextai.local.HfRepoFile
@@ -82,6 +83,28 @@ fun SettingsDialog(
                         selected = draft.mode == InferenceMode.REMOTE,
                         onClick = { draft = draft.copy(mode = InferenceMode.REMOTE) },
                         label = { Text("API Remota / Ollama") },
+                    )
+                }
+
+                Text("Estructura y ubicación de la hoja", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LayoutMode.entries.forEach { lm ->
+                        FilterChip(
+                            selected = draft.layoutMode == lm,
+                            onClick = { draft = draft.copy(layoutMode = lm) },
+                            label = { Text(lm.label, fontSize = 11.sp) },
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Salto de página por cada imagen (\\newpage)", fontSize = 12.sp)
+                    Switch(
+                        checked = draft.pageBreakPerImage,
+                        onCheckedChange = { draft = draft.copy(pageBreakPerImage = it) },
                     )
                 }
 
@@ -385,6 +408,17 @@ fun SettingsDialog(
                             singleLine = true,
                         )
                     }
+
+                    OutlinedTextField(
+                        value = draft.imageMaxTokens.toString(),
+                        onValueChange = { v ->
+                            v.toIntOrNull()?.let { draft = draft.copy(imageMaxTokens = it.coerceIn(1024, 8192)) }
+                        },
+                        label = { Text("Resolución visual máx. (--image-max-tokens)") },
+                        supportingText = { Text("Mayor valor preserva mejor alineación y letra pequeña (por defecto 2048)", fontSize = 10.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
 
                     OutlinedTextField(
                         value = draft.hfToken,

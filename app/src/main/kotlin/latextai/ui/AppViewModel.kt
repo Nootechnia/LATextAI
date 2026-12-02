@@ -21,10 +21,13 @@ import kotlinx.coroutines.withContext
 import latextai.config.AppConfig
 import latextai.config.ConfigStore
 import latextai.config.InferenceMode
+import latextai.config.LayoutMode
 import latextai.config.LocalPaths
 import latextai.config.VisionModelPreset
 import latextai.latex.LatexAssembler
 import latextai.latex.LatexCompiler
+import latextai.layout.SpatialLayoutEngine
+import latextai.llm.ImagePrep
 import latextai.llm.VisionLlmClient
 import latextai.local.HuggingFaceClient
 import latextai.local.LlamaBinaryManager
@@ -170,6 +173,27 @@ class AppViewModel(
         selectedPageId = null
     }
 
+    /** Rota la vista previa de una página múltiplos de 90° sin modificar el archivo original. */
+    fun rotatePage(id: Long, deltaDegrees: Int) {
+        if (isBusy) return
+        val page = pages.firstOrNull { it.id == id } ?: return
+        val nextDeg = ((page.rotationDegrees + deltaDegrees) % 360 + 360) % 360
+        scope.launch {
+            val rotatedBitmap = withContext(Dispatchers.IO) {
+                runCatching {
+                    val img = javax.imageio.ImageIO.read(page.path.toFile()) ?: return@runCatching null
+                    val rot = ImagePrep.rotate(img, nextDeg)
+                    SkiaImage.makeFromEncoded(ImagePrep.encodePng(rot)).toComposeImageBitmap()
+                }.getOrNull()
+            }
+            if (rotatedBitmap != null) {
+                page.rotationDegrees = nextDeg
+                page.bitmap = rotatedBitmap
+                statusMessage = "Página rotada (${nextDeg}°): ${page.path.fileName}"
+            }
+        }
+    }
+
     fun isModelDownloaded(preset: VisionModelPreset): Boolean {
         val dir = paths.modelDirFor(preset.id)
         val model = dir.resolve(preset.modelFile)
@@ -237,6 +261,7 @@ class AppViewModel(
                 preferredPort = config.localPort,
                 contextSize = config.contextSize,
                 gpuLayers = config.gpuLayers,
+                imageMaxTokens = config.imageMaxTokens,
                 loadTimeoutMs = config.loadTimeoutMs,
                 onStatus = { statusMessage = it },
             )
@@ -278,40 +303,65 @@ class AppViewModel(
                 queue.forEach { it.state = PageState.PENDING }
                 val bodies = mutableListOf<String>()
                 try {
+                    val layoutMode = config.layoutMode
+                    val pageBreaks = config.pageBreakPerImage
                     for ((index, page) in queue.withIndex()) {
                         val n = index + 1
                         page.state = PageState.RUNNING
                         selectedPageId = page.id
-                        statusMessage = "Transcribiendo página $n de ${queue.size}…"
+                        statusMessage = "Transcribiendo página $n de ${queue.size} (${layoutMode.label})…"
                         progressFraction = index.toFloat() / queue.size
+                        val effectiveImage = withContext(Dispatchers.IO) {
+                            ImagePrep.rotateAndSaveTemp(page.path, page.rotationDegrees, paths.workDir.resolve("images"))
+                        }
                         val buffer = StringBuilder().also { lastBuffer = it }
                         try {
                             client.transcribeStream(
-                                imagePath = page.path,
+                                imagePath = effectiveImage,
                                 extraInstruction = extraInstruction,
                                 pageNumber = n,
                                 totalPages = queue.size,
                                 previousTail = "",
+                                layoutMode = layoutMode,
                             ).collect { delta ->
                                 buffer.append(delta)
-                                latexCode = LatexAssembler.assemble(bodies + LatexAssembler.extractBody(buffer.toString()))
+                                if (layoutMode == LayoutMode.SPATIAL_BBOX) {
+                                    statusMessage = "Detectando estructura espacial pág. $n/${queue.size}… (${buffer.length} car.)"
+                                } else {
+                                    latexCode = LatexAssembler.assemble(
+                                        bodies + LatexAssembler.extractBody(buffer.toString()),
+                                        pageBreaks = pageBreaks,
+                                    )
+                                }
                             }
                         } catch (e: CancellationException) {
                             page.state = PageState.PENDING
                             throw e
                         } catch (e: Exception) {
                             page.state = PageState.ERROR
-                            if (bodies.isNotEmpty()) latexCode = LatexAssembler.assemble(bodies)
+                            if (bodies.isNotEmpty()) latexCode = LatexAssembler.assemble(bodies, pageBreaks = pageBreaks)
                             throw IllegalStateException("Falló la página $n de ${queue.size} (${page.path.fileName}): ${e.message}", e)
                         }
-                        val body = LatexAssembler.extractBody(buffer.toString())
+
+                        val rawOutput = buffer.toString()
+                        val body = if (layoutMode == LayoutMode.SPATIAL_BBOX) {
+                            val blocks = SpatialLayoutEngine.parseBlocks(rawOutput)
+                            if (blocks != null) {
+                                SpatialLayoutEngine.renderPageLatex(blocks)
+                            } else {
+                                logger.warn("Modo SPATIAL_BBOX: JSON inválido en pág. $n; usando fallback LatexAssembler.extractBody")
+                                LatexAssembler.extractBody(rawOutput)
+                            }
+                        } else {
+                            LatexAssembler.extractBody(rawOutput)
+                        }
                         if (body.isBlank()) {
                             page.state = PageState.ERROR
                             error("El modelo devolvió una respuesta vacía para la página $n (${page.path.fileName}).")
                         }
                         bodies += body
                         page.state = PageState.DONE
-                        latexCode = LatexAssembler.assemble(bodies)
+                        latexCode = LatexAssembler.assemble(bodies, pageBreaks = pageBreaks)
                     }
 
                     compileLatexInternal()
@@ -571,7 +621,9 @@ Sub\'i una imagen de un manuscrito en el panel izquierdo y presion\'a \textbf{Tr
 
 enum class PageState { PENDING, RUNNING, DONE, ERROR }
 
-/** Una página del manuscrito: imagen cargada + estado de su transcripción. */
-class PageItem(val id: Long, val path: Path, val bitmap: ImageBitmap) {
+/** Una página del manuscrito: imagen cargada, rotación y estado de su transcripción. */
+class PageItem(val id: Long, val path: Path, initialBitmap: ImageBitmap) {
+    var bitmap by mutableStateOf(initialBitmap)
+    var rotationDegrees by mutableStateOf(0)
     var state by mutableStateOf(PageState.PENDING)
 }

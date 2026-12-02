@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.RotateLeft
+import androidx.compose.material.icons.automirrored.filled.RotateRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -84,6 +86,10 @@ fun MainScreen(vm: AppViewModel) {
                         AssistChip(
                             onClick = { vm.showSettings = true },
                             label = { Text(modeLabel, fontSize = 12.sp) },
+                        )
+                        AssistChip(
+                            onClick = { vm.showSettings = true },
+                            label = { Text(vm.config.layoutMode.label, fontSize = 11.sp) },
                         )
                     }
                 },
@@ -329,15 +335,35 @@ private fun ManuscriptPane(vm: AppViewModel, modifier: Modifier = Modifier) {
                             contentScale = ContentScale.Fit,
                         )
                         Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f),
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                         ) {
-                            Text(
-                                "Página $activeIndex / ${vm.pages.size} • ${activePage.path.fileName}",
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    "Pág. $activeIndex/${vm.pages.size} • ${activePage.path.fileName}",
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                                IconButton(
+                                    onClick = { vm.rotatePage(activePage.id, -90) },
+                                    enabled = !vm.isBusy,
+                                    modifier = Modifier.size(24.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.RotateLeft, contentDescription = "Rotar 90° izquierda", modifier = Modifier.size(16.dp))
+                                }
+                                IconButton(
+                                    onClick = { vm.rotatePage(activePage.id, +90) },
+                                    enabled = !vm.isBusy,
+                                    modifier = Modifier.size(24.dp),
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.RotateRight, contentDescription = "Rotar 90° derecha", modifier = Modifier.size(16.dp))
+                                }
+                            }
                         }
                     }
                 } else {

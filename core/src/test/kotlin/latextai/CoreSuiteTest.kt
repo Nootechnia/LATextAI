@@ -169,4 +169,42 @@ class CoreSuiteTest {
         val res = compiler.compile(doc, "paginas")
         assertTrue(res.success, "Error compilando: ${res.errorSummary}")
     }
+
+    @Test
+    fun `assembler strips stray preamble lines and converts unicode math for pdflatex`(@TempDir tmp: Path) = runBlocking {
+        val raw = """
+            \usetikzlibrary{calc}
+            Sean ${'$'}a, b ∈ ℝ${'$'}, ${'$'}\lim_{x → ∞} f(x) ≠ 0${'$'}.
+        """.trimIndent()
+        val body = LatexAssembler.extractBody(raw)
+        assertFalse(body.contains("\\usetikzlibrary"))
+        assertTrue(body.contains("\\in "))
+        assertTrue(body.contains("\\mathbb{R}"))
+        assertTrue(body.contains("\\to "))
+        assertTrue(body.contains("\\infty "))
+        assertTrue(body.contains("\\neq "))
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(LatexAssembler.assemble(listOf(body)), "unicode-math")
+        assertTrue(res.success, "Error compilando Unicode sanitizado: ${res.errorSummary}")
+    }
+
+    @Test
+    fun `local llama server command includes vision and repeat penalty flags when supported`(@TempDir tmp: Path) {
+        val cmd = latextai.local.LocalLlamaServer.buildCommand(
+            binary = tmp.resolve("llama-server"),
+            modelFile = tmp.resolve("model.gguf"),
+            mmprojFile = tmp.resolve("mmproj.gguf"),
+            port = 8089,
+            contextSize = 8192,
+            gpuLayers = 0,
+            supportedFlags = setOf("--image-min-tokens", "--repeat-penalty", "--repeat-last-n"),
+        )
+        assertTrue(cmd.contains("--image-min-tokens"))
+        assertTrue(cmd.contains("1024"))
+        assertTrue(cmd.contains("--repeat-penalty"))
+        assertTrue(cmd.contains("1.15"))
+        assertTrue(cmd.contains("--repeat-last-n"))
+    }
 }

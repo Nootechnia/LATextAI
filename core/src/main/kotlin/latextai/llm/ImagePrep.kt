@@ -28,6 +28,49 @@ object ImagePrep {
         return Prepared(encodeJpeg(scale(original, 480), 0.5f), "image/jpeg")
     }
 
+    /** Rota una imagen múltiplos de 90° en memoria (sin alterar el archivo original). */
+    fun rotate(src: BufferedImage, degrees: Int): BufferedImage {
+        val norm = ((degrees % 360) + 360) % 360
+        if (norm == 0) return src
+        val swap = norm == 90 || norm == 270
+        val newW = if (swap) src.height else src.width
+        val newH = if (swap) src.width else src.height
+        val out = BufferedImage(newW, newH, BufferedImage.TYPE_INT_RGB)
+        val g = out.createGraphics()
+        g.color = java.awt.Color.WHITE
+        g.fillRect(0, 0, newW, newH)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+        g.translate(newW / 2.0, newH / 2.0)
+        g.rotate(Math.toRadians(norm.toDouble()))
+        g.translate(-src.width / 2.0, -src.height / 2.0)
+        g.drawImage(src, 0, 0, null)
+        g.dispose()
+        return out
+    }
+
+    /**
+     * Genera una copia PNG rotada dentro de [outDir] (`.local/work/images/`) cuando [degrees] != 0.
+     * Devuelve [source] intacto si la rotación efectiva es 0°.
+     */
+    fun rotateAndSaveTemp(source: Path, degrees: Int, outDir: Path): Path {
+        val norm = ((degrees % 360) + 360) % 360
+        if (norm == 0) return source
+        val img = ImageIO.read(source.toFile()) ?: return source
+        val rotated = rotate(img, norm)
+        Files.createDirectories(outDir)
+        val base = source.fileName.toString().substringBeforeLast('.').replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
+        val target = outDir.resolve("${base}_rot${norm}.png")
+        ImageIO.write(rotated, "png", target.toFile())
+        return target
+    }
+
+    /** Codifica una imagen en PNG para mostrarla en la UI tras rotar. */
+    fun encodePng(img: BufferedImage): ByteArray {
+        val baos = ByteArrayOutputStream()
+        ImageIO.write(img, "png", baos)
+        return baos.toByteArray()
+    }
+
     fun scale(src: BufferedImage, maxSide: Int): BufferedImage {
         val longest = maxOf(src.width, src.height)
         val factor = if (longest > maxSide) maxSide.toDouble() / longest else 1.0

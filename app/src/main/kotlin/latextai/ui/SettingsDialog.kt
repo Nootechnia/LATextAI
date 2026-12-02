@@ -375,6 +375,15 @@ fun SettingsDialog(
                             modifier = Modifier.weight(1f),
                             singleLine = true,
                         )
+                        OutlinedTextField(
+                            value = draft.temperature.toString(),
+                            onValueChange = { v ->
+                                v.toDoubleOrNull()?.let { draft = draft.copy(temperature = it.coerceIn(0.0, 1.0)) }
+                            },
+                            label = { Text("Temp (0.0 = literal)") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                        )
                     }
 
                     OutlinedTextField(

@@ -291,7 +291,7 @@ class AppViewModel(
                                 extraInstruction = extraInstruction,
                                 pageNumber = n,
                                 totalPages = queue.size,
-                                previousTail = bodies.lastOrNull()?.takeLast(800).orEmpty(),
+                                previousTail = "",
                             ).collect { delta ->
                                 buffer.append(delta)
                                 latexCode = LatexAssembler.assemble(bodies + LatexAssembler.extractBody(buffer.toString()))

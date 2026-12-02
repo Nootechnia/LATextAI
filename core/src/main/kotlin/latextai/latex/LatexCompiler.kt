@@ -72,7 +72,9 @@ class LatexCompiler(
             .redirectErrorStream(true)
             .start()
 
-        val stdout = proc.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+        // pdflatex parte líneas del log cada ~79 bytes (incluso en medio de un carácter UTF-8);
+        // leer bytes y decodificar con reemplazo evita MalformedInputException.
+        val stdout = String(proc.inputStream.use { it.readAllBytes() }, StandardCharsets.UTF_8)
         val finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
         if (!finished) {
             proc.destroyForcibly()
@@ -86,7 +88,7 @@ class LatexCompiler(
         }
 
         val logText = if (Files.isRegularFile(logFile)) {
-            Files.readString(logFile, StandardCharsets.UTF_8)
+            readUtf8Lossy(logFile)
         } else {
             stdout
         }
@@ -144,6 +146,10 @@ class LatexCompiler(
                 .trim('.', '-')
                 .take(48)
                 .ifBlank { "documento" }
+
+        /** Lee un archivo como UTF-8 reemplazando bytes truncados/inválidos en lugar de fallar. */
+        fun readUtf8Lossy(file: Path): String =
+            String(Files.readAllBytes(file), StandardCharsets.UTF_8)
 
         fun findOnPath(command: String): String? {
             val path = System.getenv("PATH") ?: return null

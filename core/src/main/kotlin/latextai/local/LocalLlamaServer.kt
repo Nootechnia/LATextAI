@@ -143,7 +143,8 @@ class LocalLlamaServer(private val logDir: Path) {
     }
 
     private fun tail(file: Path, lines: Int = 20): String = runCatching {
-        if (!Files.isRegularFile(file)) "" else Files.readAllLines(file).takeLast(lines).joinToString("\n")
+        if (!Files.isRegularFile(file)) ""
+        else String(Files.readAllBytes(file), Charsets.UTF_8).lines().takeLast(lines).joinToString("\n")
     }.getOrDefault("")
 
     private fun detectSupportedFlags(binary: Path): Set<String> = runCatching {

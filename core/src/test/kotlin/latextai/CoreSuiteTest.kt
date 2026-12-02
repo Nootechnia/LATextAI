@@ -305,6 +305,21 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `assembler closes truncated braces and prompt enforces literal ocr`(@TempDir tmp: Path) = runBlocking {
+        assertTrue(VisionLlmClient.SYSTEM_PROMPT.contains("PROHIBIDO"))
+        assertFalse(VisionLlmClient.SYSTEM_PROMPT.contains("Ejemplo válido:"))
+
+        val truncated = "\\[\n\\frac{f(x)}{g"
+        val body = LatexAssembler.extractBody(truncated)
+        assertTrue(body.contains("}") && body.contains("\\]"))
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(LatexAssembler.assemble(listOf(body)), "truncated-frac")
+        assertTrue(res.success, "Debe compilar sin File ended while scanning \\frac: ${res.errorSummary}")
+    }
+
+    @Test
     fun `local llama server command includes vision and repeat penalty flags when supported`(@TempDir tmp: Path) {
         val cmd = latextai.local.LocalLlamaServer.buildCommand(
             binary = tmp.resolve("llama-server"),

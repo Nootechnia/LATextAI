@@ -1,0 +1,43 @@
+<tipo>(<alcance>): <resumen breve en imperativo (máx. 72 caracteres)>
+
+# Descripción del cambio (qué cambia en el código y por qué):
+# - 
+
+# Verificación ejecutada (ej. ./gradlew check --no-daemon):
+# - 
+
+# ============================================================================
+# TIPOS DE COMMIT DISPONIBLES (según módulos y capas de LATextAI)
+# ----------------------------------------------------------------------------
+# feat     : Nueva funcionalidad en la app o el núcleo
+#            Ej: feat(app): agregar cola multipágina ordenable en ManuscriptPane
+# fix      : Corrección de errores de compilación, lógica o interfaz
+#            Ej: fix(ui): reemplazar FileDialog GTK por JFileChooser en MainScreen
+# ui       : Cambios de interfaz Compose Desktop, layouts, iconos o temas
+#            Ej: ui(app): añadir visor PDF con zoom y banner de error copiable
+# llm      : Cliente multimodal, streaming SSE, prompts o proveedores OpenAI
+#            Ej: llm(core): soportar límite maxImageBytes para NVIDIA NIM
+# local    : Descarga/gestión de llama-server, modelos Hugging Face o .local/
+#            Ej: local(core): guardar binarios y GGUF dentro de .local/
+# latex    : Ensamblado de documentos, preámbulo, compilación o parser de .log
+#            Ej: latex(core): ensamblar múltiples páginas con marcadores de página
+# pdf      : Renderizado de páginas PDF mediante Apache PDFBox
+#            Ej: pdf(core): renderizar páginas compiladas a PNG en memoria
+# config   : Esquema AppConfig, proveedores, referencias {env:} / {file:}
+#            Ej: config(core): agregar ApiProvider con keys por proveedor
+# log      : Registro en archivo, rotación y formateo de excepciones
+#            Ej: log(core): registrar errores con cadena de causas en latextai.log
+# refactor : Reestructuración interna de código sin cambiar comportamiento
+#            Ej: refactor(core): extraer preparación JPEG a ImagePrep
+# test     : Pruebas unitarias o de integración con JUnit 5
+#            Ej: test(core): verificar ensamblado multipágina y ConfigRefs
+# build    : Gradle, dependencias, plugins, toolchain o empaquetado Desktop
+#            Ej: build(gradle): configurar módulos :core y :app con Compose 1.7.3
+# docs     : Documentación del código y plantillas (README, .gitmessage, PR)
+#            Ej: docs(repo): documentar módulos y comandos en README.md
+# chore    : Mantenimiento general, .gitignore o configuración del repositorio
+#            Ej: chore(repo): ignorar carpeta .local/ y artefactos Gradle
+#
+# ALCANCES SUGERIDOS:
+#   core | app | ui | llm | local | latex | pdf | config | log | gradle | repo
+# ============================================================================

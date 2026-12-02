@@ -49,14 +49,15 @@ class LocalLlamaServer(private val logDir: Path) {
             ?: error("No hay puertos libres en ${preferredPort}..${preferredPort + 19}")
         boundPort = port
 
-        val cmd = listOf(
-            binary.toAbsolutePath().toString(),
-            "-m", modelFile.toAbsolutePath().toString(),
-            "--mmproj", mmprojFile.toAbsolutePath().toString(),
-            "--host", "127.0.0.1",
-            "--port", port.toString(),
-            "-c", contextSize.toString(),
-            "-ngl", gpuLayers.toString(),
+        val supportedFlags = detectSupportedFlags(binary)
+        val cmd = buildCommand(
+            binary = binary,
+            modelFile = modelFile,
+            mmprojFile = mmprojFile,
+            port = port,
+            contextSize = contextSize,
+            gpuLayers = gpuLayers,
+            supportedFlags = supportedFlags,
         )
 
         onStatus("Arrancando llama-server en :$port…")
@@ -145,7 +146,46 @@ class LocalLlamaServer(private val logDir: Path) {
         if (!Files.isRegularFile(file)) "" else Files.readAllLines(file).takeLast(lines).joinToString("\n")
     }.getOrDefault("")
 
+    private fun detectSupportedFlags(binary: Path): Set<String> = runCatching {
+        val pb = ProcessBuilder(binary.toAbsolutePath().toString(), "--help")
+            .redirectErrorStream(true)
+        configureLibraryPath(pb, binary.parent)
+        val p = pb.start()
+        val text = p.inputStream.bufferedReader().use { it.readText() }
+        p.waitFor(10, TimeUnit.SECONDS)
+        OPTIONAL_FLAGS.filter { text.contains(it) }.toSet()
+    }.getOrDefault(emptySet())
+
     companion object {
+        private val OPTIONAL_FLAGS = listOf("--image-min-tokens", "--repeat-penalty", "--repeat-last-n")
+
+        fun buildCommand(
+            binary: Path,
+            modelFile: Path,
+            mmprojFile: Path,
+            port: Int,
+            contextSize: Int,
+            gpuLayers: Int,
+            supportedFlags: Set<String> = emptySet(),
+        ): List<String> = buildList {
+            add(binary.toAbsolutePath().toString())
+            add("-m"); add(modelFile.toAbsolutePath().toString())
+            add("--mmproj"); add(mmprojFile.toAbsolutePath().toString())
+            add("--host"); add("127.0.0.1")
+            add("--port"); add(port.toString())
+            add("-c"); add(contextSize.toString())
+            add("-ngl"); add(gpuLayers.toString())
+            if ("--image-min-tokens" in supportedFlags) {
+                add("--image-min-tokens"); add("1024")
+            }
+            if ("--repeat-penalty" in supportedFlags) {
+                add("--repeat-penalty"); add("1.15")
+            }
+            if ("--repeat-last-n" in supportedFlags) {
+                add("--repeat-last-n"); add("64")
+            }
+        }
+
         fun findFreePort(startPort: Int, span: Int): Int? {
             for (port in startPort until (startPort + span)) {
                 val free = runCatching {

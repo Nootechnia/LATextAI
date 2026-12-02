@@ -22,6 +22,8 @@ object LatexAssembler {
 \usepackage{mathtools}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
 \usepackage{tikz}
 \usepackage[normalem]{ulem}
 
@@ -161,6 +163,10 @@ object LatexAssembler {
         "sum", "prod", "int", "partial", "nabla", "approx", "equiv", "sim", "propto",
     )
 
+    private val LAYOUT_ENVS = setOf(
+        "center", "flushright", "flushleft", "quote", "tcolorbox", "minipage", "enumerate", "itemize",
+    )
+
     private val BEGIN_ENV_RE = Regex("""^\\begin\{([^}]+)\}""")
     private val END_ENV_RE = Regex("""^\\end\{([^}]+)\}""")
     private val COMMAND_RE = Regex("""^\\([A-Za-z]+)""")
@@ -232,6 +238,7 @@ object LatexAssembler {
         var mode = MathMode.NONE
         var envName = ""
         var braceDepth = 0
+        val openLayoutEnvs = ArrayDeque<String>()
         var i = 0
         val n = input.length
 
@@ -282,7 +289,7 @@ object LatexAssembler {
                     }
                 }
 
-                // Entornos matemáticos \begin{...} / \end{...}
+                // Entornos matemáticos y de maquetación \begin{...} / \end{...}
                 val rest = input.substring(i)
                 val beginMatch = BEGIN_ENV_RE.find(rest)
                 if (beginMatch != null) {
@@ -290,6 +297,8 @@ object LatexAssembler {
                     if (mode == MathMode.NONE && name in MATH_ENVS) {
                         mode = MathMode.ENV
                         envName = name
+                    } else if (name in LAYOUT_ENVS) {
+                        openLayoutEnvs.addLast(name)
                     }
                     out.append(beginMatch.value)
                     i += beginMatch.value.length
@@ -301,6 +310,9 @@ object LatexAssembler {
                     if (mode == MathMode.ENV && name == envName) {
                         mode = MathMode.NONE
                         envName = ""
+                    } else if (name in LAYOUT_ENVS) {
+                        val idx = openLayoutEnvs.lastIndexOf(name)
+                        if (idx >= 0) openLayoutEnvs.removeAt(idx)
                     }
                     out.append(endMatch.value)
                     i += endMatch.value.length
@@ -393,7 +405,7 @@ object LatexAssembler {
             out.append(ch)
             i += 1
         }
-        // Si el modelo se truncó antes de cerrar llaves o un delimitador matemático, los cerramos.
+        // Si el modelo se truncó antes de cerrar llaves o entornos, los cerramos en orden inverso.
         repeat(braceDepth) { out.append('}') }
         when (mode) {
             MathMode.DOLLAR -> out.append('$')
@@ -402,6 +414,9 @@ object LatexAssembler {
             MathMode.BRACKET -> out.append("\n\\]")
             MathMode.ENV -> if (envName.isNotEmpty()) out.append("\n\\end{").append(envName).append('}')
             MathMode.NONE -> Unit
+        }
+        while (openLayoutEnvs.isNotEmpty()) {
+            out.append("\n\\end{").append(openLayoutEnvs.removeLast()).append('}')
         }
         return out.toString()
     }
@@ -451,11 +466,15 @@ object LatexAssembler {
         return sanitizeForPdfLatex(body)
     }
 
-    /** Documento completo con un marcador `% --- Página N ---` por página. */
-    fun assemble(bodies: List<String>): String = buildString {
+    /** Documento completo con un marcador `% --- Página N ---` (y opcionalmente `\newpage`) por página. */
+    fun assemble(bodies: List<String>, pageBreaks: Boolean = false): String = buildString {
         appendLine(PREAMBLE)
         appendLine()
         bodies.forEachIndexed { i, body ->
+            if (pageBreaks && i > 0) {
+                appendLine("\\newpage")
+                appendLine()
+            }
             appendLine("% --- Página ${i + 1} ---")
             appendLine()
             appendLine(body.trim())

@@ -51,6 +51,33 @@ object LatexAssembler {
         "\\end{document}",
     )
 
+    private val UNICODE_SUBSCRIPTS = mapOf(
+        '₀' to '0', '₁' to '1', '₂' to '2', '₃' to '3', '₄' to '4',
+        '₅' to '5', '₆' to '6', '₇' to '7', '₈' to '8', '₉' to '9',
+        '₊' to '+', '₋' to '-', '₌' to '=', '₍' to '(', '₎' to ')',
+        'ₐ' to 'a', 'ₑ' to 'e', 'ₒ' to 'o', 'ₓ' to 'x', 'ₕ' to 'h',
+        'ₖ' to 'k', 'ₗ' to 'l', 'ₘ' to 'm', 'ₙ' to 'n', 'ₚ' to 'p',
+        'ₛ' to 's', 'ₜ' to 't', 'ᵢ' to 'i', 'ⱼ' to 'j', 'ᵣ' to 'r',
+        'ᵤ' to 'u', 'ᵥ' to 'v',
+    )
+
+    private val UNICODE_SUPERSCRIPTS = mapOf(
+        '⁰' to '0', '¹' to '1', '²' to '2', '³' to '3', '⁴' to '4',
+        '⁵' to '5', '⁶' to '6', '⁷' to '7', '⁸' to '8', '⁹' to '9',
+        '⁺' to '+', '⁻' to '-', '⁼' to '=', '⁽' to '(', '⁾' to ')',
+        'ⁿ' to 'n', 'ⁱ' to 'i',
+    )
+
+    private val UNICODE_TEXT_MAP = mapOf(
+        '\u00A0' to " ",
+        '–' to "--",
+        '—' to "---",
+        '‘' to "'",
+        '’' to "'",
+        '“' to "``",
+        '”' to "''",
+    )
+
     private val UNICODE_MATH_MAP = mapOf(
         '→' to "\\to",
         '←' to "\\leftarrow",
@@ -66,20 +93,49 @@ object LatexAssembler {
         '∃' to "\\exists",
         '∧' to "\\land",
         '∨' to "\\lor",
+        '¬' to "\\neg",
         '±' to "\\pm",
         '×' to "\\times",
         '·' to "\\cdot",
+        '÷' to "\\div",
+        '−' to "-",
+        '≈' to "\\approx",
+        '≡' to "\\equiv",
+        '∼' to "\\sim",
+        '∝' to "\\propto",
         '⊂' to "\\subset",
         '⊆' to "\\subseteq",
+        '∪' to "\\cup",
+        '∩' to "\\cap",
+        '∅' to "\\emptyset",
+        '∂' to "\\partial",
+        '∫' to "\\int",
+        '∑' to "\\sum",
+        '∏' to "\\prod",
         'ℝ' to "\\mathbb{R}",
         'ℕ' to "\\mathbb{N}",
         'ℤ' to "\\mathbb{Z}",
         'ℚ' to "\\mathbb{Q}",
-        'ε' to "\\varepsilon",
+        'α' to "\\alpha",
+        'β' to "\\beta",
+        'γ' to "\\gamma",
         'δ' to "\\delta",
+        'ε' to "\\varepsilon",
+        'θ' to "\\theta",
+        'λ' to "\\lambda",
+        'μ' to "\\mu",
         'π' to "\\pi",
+        'σ' to "\\sigma",
+        'τ' to "\\tau",
+        'ω' to "\\omega",
+        'Δ' to "\\Delta",
+        'Σ' to "\\Sigma",
+        'Ω' to "\\Omega",
+        'Φ' to "\\Phi",
+        'Ψ' to "\\Psi",
         '∴' to "\\therefore",
         '…' to "\\dots",
+        '°' to "^\\circ",
     )
 
     private val MATH_ENVS = setOf(
@@ -99,8 +155,9 @@ object LatexAssembler {
     private val MATH_ONLY_COMMANDS = setOf(
         "cdot", "infty", "to", "rightarrow", "leftarrow", "Rightarrow", "Leftarrow",
         "implies", "iff", "in", "notin", "neq", "leq", "geq", "forall", "exists",
-        "land", "lor", "pm", "times", "subset", "subseteq", "therefore", "lim",
-        "varepsilon", "delta", "alpha", "beta", "gamma", "theta", "lambda", "sigma", "pi",
+        "land", "lor", "neg", "pm", "times", "div", "subset", "subseteq", "cup", "cap",
+        "emptyset", "therefore", "lim", "varepsilon", "delta", "alpha", "beta", "gamma",
+        "theta", "lambda", "mu", "sigma", "tau", "omega", "pi", "Delta", "Sigma", "Omega",
         "sum", "prod", "int", "partial", "nabla", "approx", "equiv", "sim", "propto",
     )
 
@@ -112,14 +169,63 @@ object LatexAssembler {
     private enum class MathMode { NONE, DOLLAR, DOUBLE_DOLLAR, PAREN, BRACKET, ENV }
 
     /**
+     * Convierte rachas contiguas de subíndices (`₁₂` → `_{12}`) y superíndices (`²ⁿ` → `^{2n}`)
+     * Unicode en sintaxis LaTeX estándar, evitando errores de doble subíndice y `Unicode character`.
+     */
+    fun normalizeUnicodeScripts(input: String): String {
+        val out = StringBuilder(input.length + 16)
+        var i = 0
+        val n = input.length
+        while (i < n) {
+            val ch = input[i]
+            if (ch == '%') {
+                val nl = input.indexOf('\n', i)
+                val end = if (nl < 0) n else nl + 1
+                out.append(input, i, end)
+                i = end
+                continue
+            }
+            if (ch in UNICODE_SUBSCRIPTS) {
+                out.append("_{")
+                while (i < n && input[i] in UNICODE_SUBSCRIPTS) {
+                    out.append(UNICODE_SUBSCRIPTS.getValue(input[i]))
+                    i++
+                }
+                out.append('}')
+                continue
+            }
+            if (ch in UNICODE_SUPERSCRIPTS) {
+                out.append("^{")
+                while (i < n && input[i] in UNICODE_SUPERSCRIPTS) {
+                    out.append(UNICODE_SUPERSCRIPTS.getValue(input[i]))
+                    i++
+                }
+                out.append('}')
+                continue
+            }
+            val textRepl = UNICODE_TEXT_MAP[ch]
+            if (textRepl != null) {
+                out.append(textRepl)
+                i++
+                continue
+            }
+            out.append(ch)
+            i++
+        }
+        return out.toString()
+    }
+
+    /**
      * Sanitiza código LaTeX para `pdflatex` respetando el estado de modo matemático:
+     * - Normaliza subíndices/superíndices Unicode (`L₁` → `$L_{1}$`, `xⁿ` → `$x^{n}$`).
      * - Convierte símbolos matemáticos Unicode (`→`, `∈`, `∞`, `ℝ`, etc.) a comandos LaTeX,
      *   envolviéndolos en `$...$` si aparecían fuera de modo matemático.
      * - Envuelve comandos exclusivamente matemáticos (`\cdot`, `\infty`, `\Rightarrow`, etc.) y
      *   tokens con subíndice/superíndice (`l_2`, `L_1`, `a_nx^n`, `(f(x))^n`) que el modelo haya
      *   dejado fuera de `$...$` para evitar `Missing $ inserted.`.
      */
-    fun sanitizeForPdfLatex(input: String): String {
+    fun sanitizeForPdfLatex(rawInput: String): String {
+        val input = normalizeUnicodeScripts(rawInput)
         val out = StringBuilder(input.length + 32)
         var mode = MathMode.NONE
         var envName = ""
@@ -255,7 +361,7 @@ object LatexAssembler {
                 continue
             }
 
-            // Tokens con _ o ^ sin delimitar fuera de modo matemático (ej. l_2, L_1, a_nx^n, (f(x))^n)
+            // Tokens con _ o ^ sin delimitar fuera de modo matemático (ej. l_2, L_{1}, a_{n}x^{n}, (f(x))^{n})
             if (mode == MathMode.NONE && (ch.isLetterOrDigit() || ch == '(')) {
                 val m = BARE_SCRIPT_TOKEN_RE.find(input.substring(i))
                 if (m != null) {

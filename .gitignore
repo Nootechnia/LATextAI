@@ -1,0 +1,18 @@
+# Gradle & Kotlin
+.gradle/
+build/
+.kotlin/
+
+# IDEs
+.idea/
+.vscode/
+*.iml
+
+# Binarios, modelos GGUF/mmproj, config local, logs y temporales de compilación
+.local/
+
+# Artefactos LaTeX accidentales fuera de .local/
+*.aux
+*.log
+*.out
+*.synctex.gz

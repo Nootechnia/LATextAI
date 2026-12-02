@@ -211,6 +211,24 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `assembler normalizes unicode subscripts and superscripts for pdflatex`(@TempDir tmp: Path) = runBlocking {
+        val raw = """
+            1. lim x->a [f(x) + g(x)] = L₁ + L₂.
+            4. Si l₁ ≠ 0, entonces \(\lim_{x\to a} \frac{f(x)}{g(x)}\) = \(\frac{L₁}{l₂}\).
+            5. lim x->∞ (f(x))ⁿ = (\(L₁^0\)) y x₁₂ + aₙ xⁿ + a₁ x¹ + a₀.
+        """.trimIndent()
+        val body = LatexAssembler.extractBody(raw)
+        assertFalse(body.contains('₁'))
+        assertFalse(body.contains('ⁿ'))
+        assertTrue(body.contains("_{12}"))
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(LatexAssembler.assemble(listOf(body)), "unicode-scripts")
+        assertTrue(res.success, "Debe compilar sin Unicode character error: ${res.errorSummary}")
+    }
+
+    @Test
     fun `latex compiler reads logs with truncated utf8 bytes without throwing`(@TempDir tmp: Path) {
         val log = tmp.resolve("broken.log")
         // Simula corte de línea de pdflatex en medio de una secuencia UTF-8 de 3 bytes (p. ej. '→' = E2 86 92).

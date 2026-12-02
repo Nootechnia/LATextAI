@@ -231,6 +231,7 @@ object LatexAssembler {
         val out = StringBuilder(input.length + 32)
         var mode = MathMode.NONE
         var envName = ""
+        var braceDepth = 0
         var i = 0
         val n = input.length
 
@@ -386,10 +387,14 @@ object LatexAssembler {
                 continue
             }
 
+            if (ch == '{') braceDepth++
+            else if (ch == '}' && braceDepth > 0) braceDepth--
+
             out.append(ch)
             i += 1
         }
-        // Si el modelo se truncó antes de cerrar un entorno/delimitador matemático, lo cerramos.
+        // Si el modelo se truncó antes de cerrar llaves o un delimitador matemático, los cerramos.
+        repeat(braceDepth) { out.append('}') }
         when (mode) {
             MathMode.DOLLAR -> out.append('$')
             MathMode.DOUBLE_DOLLAR -> out.append("$$")

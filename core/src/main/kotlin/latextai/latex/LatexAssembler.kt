@@ -164,13 +164,13 @@ object LatexAssembler {
     private val BEGIN_ENV_RE = Regex("""^\\begin\{([^}]+)\}""")
     private val END_ENV_RE = Regex("""^\\end\{([^}]+)\}""")
     private val COMMAND_RE = Regex("""^\\([A-Za-z]+)""")
-    private val BARE_SCRIPT_TOKEN_RE = Regex("""^[A-Za-z0-9()]+(?:[_^](?:\{[^{}]+\}|[A-Za-z0-9+-]))+[A-Za-z0-9()]*""")
+    private val BARE_SCRIPT_TOKEN_RE = Regex("""^[A-Za-z0-9()]+(?:[_^](?:\{[^{}]+\}|[A-Za-z0-9+-])+[A-Za-z0-9()]*)+""")
 
     private enum class MathMode { NONE, DOLLAR, DOUBLE_DOLLAR, PAREN, BRACKET, ENV }
 
     /**
      * Convierte rachas contiguas de subíndices (`₁₂` → `_{12}`) y superíndices (`²ⁿ` → `^{2n}`)
-     * Unicode en sintaxis LaTeX estándar, evitando errores de doble subíndice y `Unicode character`.
+     * Unicode en sintaxis LaTeX estándar, evitando `__{0}` / `^^{n}` y `Unicode character`.
      */
     fun normalizeUnicodeScripts(input: String): String {
         val out = StringBuilder(input.length + 16)
@@ -186,7 +186,8 @@ object LatexAssembler {
                 continue
             }
             if (ch in UNICODE_SUBSCRIPTS) {
-                out.append("_{")
+                val alreadyHasUnderscore = out.isNotEmpty() && out[out.length - 1] == '_'
+                out.append(if (alreadyHasUnderscore) "{" else "_{")
                 while (i < n && input[i] in UNICODE_SUBSCRIPTS) {
                     out.append(UNICODE_SUBSCRIPTS.getValue(input[i]))
                     i++
@@ -195,7 +196,8 @@ object LatexAssembler {
                 continue
             }
             if (ch in UNICODE_SUPERSCRIPTS) {
-                out.append("^{")
+                val alreadyHasCaret = out.isNotEmpty() && out[out.length - 1] == '^'
+                out.append(if (alreadyHasCaret) "{" else "^{")
                 while (i < n && input[i] in UNICODE_SUPERSCRIPTS) {
                     out.append(UNICODE_SUPERSCRIPTS.getValue(input[i]))
                     i++
@@ -378,8 +380,23 @@ object LatexAssembler {
                 continue
             }
 
+            // Evita doble subíndice/superíndice literal (__ o ^^) dentro de modo matemático
+            if (mode != MathMode.NONE && (ch == '_' || ch == '^') && out.isNotEmpty() && out[out.length - 1] == ch) {
+                i += 1
+                continue
+            }
+
             out.append(ch)
             i += 1
+        }
+        // Si el modelo se truncó antes de cerrar un entorno/delimitador matemático, lo cerramos.
+        when (mode) {
+            MathMode.DOLLAR -> out.append('$')
+            MathMode.DOUBLE_DOLLAR -> out.append("$$")
+            MathMode.PAREN -> out.append("\\)")
+            MathMode.BRACKET -> out.append("\n\\]")
+            MathMode.ENV -> if (envName.isNotEmpty()) out.append("\n\\end{").append(envName).append('}')
+            MathMode.NONE -> Unit
         }
         return out.toString()
     }

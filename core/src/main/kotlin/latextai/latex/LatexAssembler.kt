@@ -51,47 +51,259 @@ object LatexAssembler {
         "\\end{document}",
     )
 
-    private val UNICODE_MATH_REPLACEMENTS = listOf(
-        "→" to "\\to ",
-        "←" to "\\leftarrow ",
-        "⇒" to "\\implies ",
-        "⇔" to "\\iff ",
-        "∈" to "\\in ",
-        "∉" to "\\notin ",
-        "≠" to "\\neq ",
-        "≤" to "\\leq ",
-        "≥" to "\\geq ",
-        "∞" to "\\infty ",
-        "∀" to "\\forall ",
-        "∃" to "\\exists ",
-        "∧" to "\\land ",
-        "∨" to "\\lor ",
-        "±" to "\\pm ",
-        "×" to "\\times ",
-        "·" to "\\cdot ",
-        "⊂" to "\\subset ",
-        "⊆" to "\\subseteq ",
-        "ℝ" to "\\mathbb{R}",
-        "ℕ" to "\\mathbb{N}",
-        "ℤ" to "\\mathbb{Z}",
-        "ℚ" to "\\mathbb{Q}",
-        "ε" to "\\varepsilon ",
-        "δ" to "\\delta ",
-        "π" to "\\pi ",
-        "∴" to "\\therefore ",
-        "…" to "\\dots ",
+    private val UNICODE_MATH_MAP = mapOf(
+        '→' to "\\to",
+        '←' to "\\leftarrow",
+        '⇒' to "\\implies",
+        '⇔' to "\\iff",
+        '∈' to "\\in",
+        '∉' to "\\notin",
+        '≠' to "\\neq",
+        '≤' to "\\leq",
+        '≥' to "\\geq",
+        '∞' to "\\infty",
+        '∀' to "\\forall",
+        '∃' to "\\exists",
+        '∧' to "\\land",
+        '∨' to "\\lor",
+        '±' to "\\pm",
+        '×' to "\\times",
+        '·' to "\\cdot",
+        '⊂' to "\\subset",
+        '⊆' to "\\subseteq",
+        'ℝ' to "\\mathbb{R}",
+        'ℕ' to "\\mathbb{N}",
+        'ℤ' to "\\mathbb{Z}",
+        'ℚ' to "\\mathbb{Q}",
+        'ε' to "\\varepsilon",
+        'δ' to "\\delta",
+        'π' to "\\pi",
+        '∴' to "\\therefore",
+        '…' to "\\dots",
     )
 
-    /** Reemplaza símbolos matemáticos Unicode comunes por comandos LaTeX compatibles con pdflatex. */
-    fun sanitizeUnicodeMath(input: String): String {
-        var out = input
-        for ((sym, cmd) in UNICODE_MATH_REPLACEMENTS) {
-            if (out.contains(sym)) out = out.replace(sym, cmd)
+    private val MATH_ENVS = setOf(
+        "equation", "equation*",
+        "align", "align*",
+        "alignat", "alignat*",
+        "gather", "gather*",
+        "multline", "multline*",
+        "flalign", "flalign*",
+        "math", "displaymath",
+    )
+
+    private val LITERAL_ARG_COMMANDS = setOf(
+        "label", "ref", "eqref", "pageref", "cite", "url", "href", "includegraphics", "input",
+    )
+
+    private val MATH_ONLY_COMMANDS = setOf(
+        "cdot", "infty", "to", "rightarrow", "leftarrow", "Rightarrow", "Leftarrow",
+        "implies", "iff", "in", "notin", "neq", "leq", "geq", "forall", "exists",
+        "land", "lor", "pm", "times", "subset", "subseteq", "therefore", "lim",
+        "varepsilon", "delta", "alpha", "beta", "gamma", "theta", "lambda", "sigma", "pi",
+        "sum", "prod", "int", "partial", "nabla", "approx", "equiv", "sim", "propto",
+    )
+
+    private val BEGIN_ENV_RE = Regex("""^\\begin\{([^}]+)\}""")
+    private val END_ENV_RE = Regex("""^\\end\{([^}]+)\}""")
+    private val COMMAND_RE = Regex("""^\\([A-Za-z]+)""")
+    private val BARE_SCRIPT_TOKEN_RE = Regex("""^[A-Za-z0-9()]+(?:[_^](?:\{[^{}]+\}|[A-Za-z0-9+-]))+[A-Za-z0-9()]*""")
+
+    private enum class MathMode { NONE, DOLLAR, DOUBLE_DOLLAR, PAREN, BRACKET, ENV }
+
+    /**
+     * Sanitiza código LaTeX para `pdflatex` respetando el estado de modo matemático:
+     * - Convierte símbolos matemáticos Unicode (`→`, `∈`, `∞`, `ℝ`, etc.) a comandos LaTeX,
+     *   envolviéndolos en `$...$` si aparecían fuera de modo matemático.
+     * - Envuelve comandos exclusivamente matemáticos (`\cdot`, `\infty`, `\Rightarrow`, etc.) y
+     *   tokens con subíndice/superíndice (`l_2`, `L_1`, `a_nx^n`, `(f(x))^n`) que el modelo haya
+     *   dejado fuera de `$...$` para evitar `Missing $ inserted.`.
+     */
+    fun sanitizeForPdfLatex(input: String): String {
+        val out = StringBuilder(input.length + 32)
+        var mode = MathMode.NONE
+        var envName = ""
+        var i = 0
+        val n = input.length
+
+        while (i < n) {
+            val ch = input[i]
+
+            // Comentario hasta fin de línea: intacto.
+            if (ch == '%') {
+                val nl = input.indexOf('\n', i)
+                val end = if (nl < 0) n else nl + 1
+                out.append(input, i, end)
+                i = end
+                continue
+            }
+
+            // Secuencias escapadas de 2 caracteres (excepto \(, \), \[, \]).
+            if (ch == '\\' && i + 1 < n) {
+                val next = input[i + 1]
+                when (next) {
+                    '(' -> {
+                        if (mode == MathMode.NONE) mode = MathMode.PAREN
+                        out.append("\\(")
+                        i += 2
+                        continue
+                    }
+                    ')' -> {
+                        if (mode == MathMode.PAREN) mode = MathMode.NONE
+                        out.append("\\)")
+                        i += 2
+                        continue
+                    }
+                    '[' -> {
+                        if (mode == MathMode.NONE) mode = MathMode.BRACKET
+                        out.append("\\[")
+                        i += 2
+                        continue
+                    }
+                    ']' -> {
+                        if (mode == MathMode.BRACKET) mode = MathMode.NONE
+                        out.append("\\]")
+                        i += 2
+                        continue
+                    }
+                    '$', '_', '^', '%', '{', '}', '\\', ' ' -> {
+                        out.append(ch).append(next)
+                        i += 2
+                        continue
+                    }
+                }
+
+                // Entornos matemáticos \begin{...} / \end{...}
+                val rest = input.substring(i)
+                val beginMatch = BEGIN_ENV_RE.find(rest)
+                if (beginMatch != null) {
+                    val name = beginMatch.groupValues[1]
+                    if (mode == MathMode.NONE && name in MATH_ENVS) {
+                        mode = MathMode.ENV
+                        envName = name
+                    }
+                    out.append(beginMatch.value)
+                    i += beginMatch.value.length
+                    continue
+                }
+                val endMatch = END_ENV_RE.find(rest)
+                if (endMatch != null) {
+                    val name = endMatch.groupValues[1]
+                    if (mode == MathMode.ENV && name == envName) {
+                        mode = MathMode.NONE
+                        envName = ""
+                    }
+                    out.append(endMatch.value)
+                    i += endMatch.value.length
+                    continue
+                }
+
+                // Comandos fuera de modo matemático
+                val cmdMatch = COMMAND_RE.find(rest)
+                if (cmdMatch != null) {
+                    val cmdName = cmdMatch.groupValues[1]
+                    if (mode == MathMode.NONE && cmdName in LITERAL_ARG_COMMANDS) {
+                        val afterCmd = i + cmdMatch.value.length
+                        val endArg = skipLiteralCommandArgs(input, afterCmd)
+                        out.append(input, i, endArg)
+                        i = endArg
+                        continue
+                    }
+                    if (mode == MathMode.NONE && cmdName in MATH_ONLY_COMMANDS) {
+                        out.append('$').append(cmdMatch.value).append('$')
+                        i += cmdMatch.value.length
+                        continue
+                    }
+                    out.append(cmdMatch.value)
+                    i += cmdMatch.value.length
+                    continue
+                }
+            }
+
+            // Delimitadores $ y $$
+            if (ch == '$') {
+                if (i + 1 < n && input[i + 1] == '$') {
+                    mode = when (mode) {
+                        MathMode.NONE -> MathMode.DOUBLE_DOLLAR
+                        MathMode.DOUBLE_DOLLAR -> MathMode.NONE
+                        else -> mode
+                    }
+                    out.append("$$")
+                    i += 2
+                    continue
+                } else {
+                    mode = when (mode) {
+                        MathMode.NONE -> MathMode.DOLLAR
+                        MathMode.DOLLAR -> MathMode.NONE
+                        else -> mode
+                    }
+                    out.append('$')
+                    i += 1
+                    continue
+                }
+            }
+
+            // Símbolos matemáticos Unicode
+            val unicodeCmd = UNICODE_MATH_MAP[ch]
+            if (unicodeCmd != null) {
+                if (mode == MathMode.NONE) {
+                    out.append('$').append(unicodeCmd).append('$')
+                } else {
+                    out.append(unicodeCmd).append(' ')
+                }
+                i += 1
+                continue
+            }
+
+            // Tokens con _ o ^ sin delimitar fuera de modo matemático (ej. l_2, L_1, a_nx^n, (f(x))^n)
+            if (mode == MathMode.NONE && (ch.isLetterOrDigit() || ch == '(')) {
+                val m = BARE_SCRIPT_TOKEN_RE.find(input.substring(i))
+                if (m != null) {
+                    out.append('$').append(m.value).append('$')
+                    i += m.value.length
+                    continue
+                }
+            }
+
+            // Subíndice o superíndice huérfano fuera de modo matemático
+            if (mode == MathMode.NONE && (ch == '_' || ch == '^')) {
+                out.append('\\').append(ch)
+                i += 1
+                continue
+            }
+
+            out.append(ch)
+            i += 1
         }
-        return out
+        return out.toString()
     }
 
-    /** Cuerpo de una página: sin fences markdown, sin preámbulo ni símbolos Unicode rotos en pdflatex. */
+    /** Mantiene compatibilidad con callers previos; delega en [sanitizeForPdfLatex]. */
+    fun sanitizeUnicodeMath(input: String): String = sanitizeForPdfLatex(input)
+
+    private fun skipLiteralCommandArgs(s: String, start: Int): Int {
+        var i = start
+        val n = s.length
+        while (i < n && s[i] == '[') {
+            val close = s.indexOf(']', i + 1)
+            if (close < 0) break
+            i = close + 1
+        }
+        if (i < n && s[i] == '{') {
+            var depth = 0
+            while (i < n) {
+                if (s[i] == '{') depth++
+                else if (s[i] == '}') {
+                    depth--
+                    if (depth == 0) return i + 1
+                }
+                i++
+            }
+        }
+        return i
+    }
+
+    /** Cuerpo de una página: sin fences markdown, sin preámbulo ni comandos matemáticos rotos en pdflatex. */
     fun extractBody(raw: String): String {
         val text = VisionLlmClient.extractLatex(raw)
         val begin = text.indexOf("\\begin{document}")
@@ -108,7 +320,7 @@ object LatexAssembler {
                 .joinToString("\n")
                 .trim()
         }
-        return sanitizeUnicodeMath(body)
+        return sanitizeForPdfLatex(body)
     }
 
     /** Documento completo con un marcador `% --- Página N ---` por página. */

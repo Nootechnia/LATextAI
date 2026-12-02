@@ -185,11 +185,44 @@ data class AppConfig(
 
     fun withKey(p: ApiProvider, key: String): AppConfig = copy(providerKeys = providerKeys + (p.id to key))
 
+    fun withAddedModel(preset: VisionModelPreset, activate: Boolean = true): AppConfig {
+        val updated = modelCatalog.filterNot { it.id == preset.id } + preset
+        return copy(
+            modelCatalog = updated,
+            activeModelId = if (activate) preset.id else activeModelId,
+        )
+    }
+
+    fun withoutModel(id: String): AppConfig {
+        val remaining = modelCatalog.filterNot { it.id == id }
+        if (remaining.isEmpty()) return this
+        val nextActive = if (activeModelId == id) remaining.first().id else activeModelId
+        return copy(modelCatalog = remaining, activeModelId = nextActive)
+    }
+
     fun activePreset(): VisionModelPreset =
         modelCatalog.firstOrNull { it.id == activeModelId } ?: modelCatalog.first()
 
     companion object {
         fun defaultModelCatalog(): List<VisionModelPreset> = listOf(
+            VisionModelPreset(
+                id = "qwen3-vl-8b",
+                label = "Qwen3-VL 8B Instruct (Q4_K_M + mmproj Q8_0)",
+                repo = "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+                modelFile = "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+                mmprojFile = "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf",
+                sizeGb = 5.8,
+                description = "Máxima precisión local en fórmulas manuscritas, cuantificadores y español.",
+            ),
+            VisionModelPreset(
+                id = "qwen3-vl-4b",
+                label = "Qwen3-VL 4B Instruct (Q4_K_M + mmproj Q8_0)",
+                repo = "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+                modelFile = "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+                mmprojFile = "mmproj-Qwen3VL-4B-Instruct-Q8_0.gguf",
+                sizeGb = 3.0,
+                description = "Equilibrio velocidad/calidad en CPU; generación Qwen3-VL con mejor OCR.",
+            ),
             VisionModelPreset(
                 id = "qwen25-vl-3b",
                 label = "Qwen2.5-VL 3B Instruct (Q4_K_M + mmproj Q8_0)",
@@ -197,7 +230,7 @@ data class AppConfig(
                 modelFile = "Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf",
                 mmprojFile = "mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf",
                 sizeGb = 2.8,
-                description = "Liviano y rápido para OCR matemático y manuscritos en CPU/GPU.",
+                description = "Liviano y rápido para pruebas rápidas en CPU/GPU.",
             ),
             VisionModelPreset(
                 id = "qwen25-vl-7b",
@@ -206,7 +239,7 @@ data class AppConfig(
                 modelFile = "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf",
                 mmprojFile = "mmproj-F16.gguf",
                 sizeGb = 6.0,
-                description = "Mayor precisión en caligrafía difícil y fórmulas complejas.",
+                description = "Alternativa 7B de la generación Qwen2.5-VL.",
             ),
         )
     }
@@ -228,10 +261,21 @@ class ConfigStore(private val paths: LocalPaths) {
             return initial
         }
         return try {
-            json.decodeFromString<AppConfig>(Files.readString(file))
+            val loaded = json.decodeFromString<AppConfig>(Files.readString(file))
+            mergeDefaultModels(loaded)
         } catch (_: Exception) {
             AppConfig()
         }
+    }
+
+    /** Incorpora presets nuevos del catálogo por defecto sin pisar modelos personalizados guardados. */
+    private fun mergeDefaultModels(cfg: AppConfig): AppConfig {
+        val existingIds = cfg.modelCatalog.map { it.id }.toSet()
+        val missing = AppConfig.defaultModelCatalog().filterNot { it.id in existingIds }
+        if (missing.isEmpty()) return cfg
+        val merged = cfg.copy(modelCatalog = missing + cfg.modelCatalog)
+        save(merged)
+        return merged
     }
 
     fun save(config: AppConfig) {

@@ -37,22 +37,78 @@ object LatexAssembler {
 
 \begin{document}"""
 
-    /** Cuerpo de una página: sin fences markdown ni preámbulo, aunque el modelo haya devuelto un documento completo. */
+    private val PREAMBLE_PREFIXES = listOf(
+        "\\documentclass",
+        "\\usepackage",
+        "\\usetikzlibrary",
+        "\\theoremstyle",
+        "\\newtheorem",
+        "\\renewcommand",
+        "\\title",
+        "\\author",
+        "\\date",
+        "\\maketitle",
+        "\\end{document}",
+    )
+
+    private val UNICODE_MATH_REPLACEMENTS = listOf(
+        "→" to "\\to ",
+        "←" to "\\leftarrow ",
+        "⇒" to "\\implies ",
+        "⇔" to "\\iff ",
+        "∈" to "\\in ",
+        "∉" to "\\notin ",
+        "≠" to "\\neq ",
+        "≤" to "\\leq ",
+        "≥" to "\\geq ",
+        "∞" to "\\infty ",
+        "∀" to "\\forall ",
+        "∃" to "\\exists ",
+        "∧" to "\\land ",
+        "∨" to "\\lor ",
+        "±" to "\\pm ",
+        "×" to "\\times ",
+        "·" to "\\cdot ",
+        "⊂" to "\\subset ",
+        "⊆" to "\\subseteq ",
+        "ℝ" to "\\mathbb{R}",
+        "ℕ" to "\\mathbb{N}",
+        "ℤ" to "\\mathbb{Z}",
+        "ℚ" to "\\mathbb{Q}",
+        "ε" to "\\varepsilon ",
+        "δ" to "\\delta ",
+        "π" to "\\pi ",
+        "∴" to "\\therefore ",
+        "…" to "\\dots ",
+    )
+
+    /** Reemplaza símbolos matemáticos Unicode comunes por comandos LaTeX compatibles con pdflatex. */
+    fun sanitizeUnicodeMath(input: String): String {
+        var out = input
+        for ((sym, cmd) in UNICODE_MATH_REPLACEMENTS) {
+            if (out.contains(sym)) out = out.replace(sym, cmd)
+        }
+        return out
+    }
+
+    /** Cuerpo de una página: sin fences markdown, sin preámbulo ni símbolos Unicode rotos en pdflatex. */
     fun extractBody(raw: String): String {
         val text = VisionLlmClient.extractLatex(raw)
         val begin = text.indexOf("\\begin{document}")
-        if (begin >= 0) {
+        val body = if (begin >= 0) {
             val afterBegin = text.substring(begin + "\\begin{document}".length)
             val end = afterBegin.lastIndexOf("\\end{document}")
-            return (if (end >= 0) afterBegin.substring(0, end) else afterBegin).trim()
+            (if (end >= 0) afterBegin.substring(0, end) else afterBegin).trim()
+        } else {
+            text.lines()
+                .filterNot { l ->
+                    val t = l.trimStart()
+                    PREAMBLE_PREFIXES.any { t.startsWith(it) }
+                }
+                .joinToString("\n")
+                .trim()
         }
-        return text.lines()
-            .filterNot { l ->
-                val t = l.trimStart()
-                t.startsWith("\\documentclass") || t.startsWith("\\usepackage") || t.startsWith("\\end{document}")
-            }
-            .joinToString("\n")
-            .trim()
+        return sanitizeUnicodeMath(body)
     }
 
     /** Documento completo con un marcador `% --- Página N ---` por página. */

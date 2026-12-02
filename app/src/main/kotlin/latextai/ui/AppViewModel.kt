@@ -214,6 +214,41 @@ class AppViewModel(
         }
     }
 
+    private suspend fun createActiveClient(): VisionLlmClient = when (config.mode) {
+        InferenceMode.LOCAL -> {
+            val (modelFile, mmprojFile, binary) = ensureLocalRuntimeReady()
+            statusMessage = "Iniciando llama-server multimodal…"
+            localServer.start(
+                binary = binary,
+                modelFile = modelFile,
+                mmprojFile = mmprojFile,
+                preferredPort = config.localPort,
+                contextSize = config.contextSize,
+                gpuLayers = config.gpuLayers,
+                loadTimeoutMs = config.loadTimeoutMs,
+                onStatus = { statusMessage = it },
+            )
+            VisionLlmClient(
+                baseUrl = localServer.baseUrl,
+                model = modelFile.fileName.toString(),
+                temperature = config.temperature,
+                maxTokens = config.maxTokens,
+            )
+        }
+        InferenceMode.REMOTE -> {
+            val problems = config.validateRemote()
+            if (problems.isNotEmpty()) error(problems.joinToString(" ") + " Abrí Configuración.")
+            VisionLlmClient(
+                baseUrl = config.remoteBaseUrl,
+                apiKey = config.effectiveApiKey(),
+                model = config.remoteModel,
+                temperature = config.temperature,
+                maxTokens = config.maxTokens,
+                maxImageBytes = config.provider.maxImageBytes,
+            )
+        }
+    }
+
     fun transcribeAndCompile() {
         if (pages.isEmpty()) {
             statusMessage = "Primero subí o arrastrá al menos una imagen de un manuscrito."
@@ -227,41 +262,7 @@ class AppViewModel(
             progressFraction = null
             compileError = ""
             try {
-                val client = when (config.mode) {
-                    InferenceMode.LOCAL -> {
-                        val (modelFile, mmprojFile, binary) = ensureLocalRuntimeReady()
-                        statusMessage = "Iniciando llama-server multimodal…"
-                        localServer.start(
-                            binary = binary,
-                            modelFile = modelFile,
-                            mmprojFile = mmprojFile,
-                            preferredPort = config.localPort,
-                            contextSize = config.contextSize,
-                            gpuLayers = config.gpuLayers,
-                            loadTimeoutMs = config.loadTimeoutMs,
-                            onStatus = { statusMessage = it },
-                        )
-                        VisionLlmClient(
-                            baseUrl = localServer.baseUrl,
-                            model = modelFile.fileName.toString(),
-                            temperature = config.temperature,
-                            maxTokens = config.maxTokens,
-                        )
-                    }
-                    InferenceMode.REMOTE -> {
-                        val problems = config.validateRemote()
-                        if (problems.isNotEmpty()) error(problems.joinToString(" ") + " Abrí Configuración.")
-                        VisionLlmClient(
-                            baseUrl = config.remoteBaseUrl,
-                            apiKey = config.effectiveApiKey(),
-                            model = config.remoteModel,
-                            temperature = config.temperature,
-                            maxTokens = config.maxTokens,
-                            maxImageBytes = config.provider.maxImageBytes,
-                        )
-                    }
-                }
-
+                val client = createActiveClient()
                 queue.forEach { it.state = PageState.PENDING }
                 val bodies = mutableListOf<String>()
                 try {
@@ -300,11 +301,15 @@ class AppViewModel(
                         page.state = PageState.DONE
                         latexCode = LatexAssembler.assemble(bodies)
                     }
+
+                    compileLatexInternal()
+                    if (compileError.isNotBlank()) {
+                        statusMessage = "Error en pdflatex; intentando autocorrección con IA…"
+                        repairLatexInternal(client)
+                    }
                 } finally {
                     client.close()
                 }
-
-                compileLatexInternal()
             } catch (_: CancellationException) {
                 statusMessage = "Proceso cancelado."
             } catch (e: Exception) {
@@ -313,6 +318,51 @@ class AppViewModel(
                 isBusy = false
                 progressFraction = null
             }
+        }
+    }
+
+    /** Repara errores de sintaxis LaTeX usando el modelo activo (solo texto) y vuelve a compilar. */
+    fun repairLatexWithAi() {
+        if (isBusy || latexCode.isBlank()) return
+        activeJob = scope.launch {
+            isBusy = true
+            progressFraction = null
+            try {
+                val client = createActiveClient()
+                try {
+                    repairLatexInternal(client)
+                } finally {
+                    client.close()
+                }
+            } catch (_: CancellationException) {
+                statusMessage = "Reparación cancelada."
+            } catch (e: Exception) {
+                reportError("Error reparando LaTeX con IA", e, partialOutput())
+            } finally {
+                isBusy = false
+                progressFraction = null
+            }
+        }
+    }
+
+    private suspend fun repairLatexInternal(client: VisionLlmClient) {
+        val err = compileError.ifBlank { "Corregí cualquier error de sintaxis LaTeX para pdflatex." }
+        logger.info("Iniciando reparación automática de LaTeX por error: ${err.lines().firstOrNull().orEmpty()}")
+        statusMessage = "Reparando sintaxis LaTeX con IA…"
+        val buffer = StringBuilder().also { lastBuffer = it }
+        client.repairLatexStream(latexCode, err).collect { delta ->
+            buffer.append(delta)
+        }
+        val fixedBody = LatexAssembler.extractBody(buffer.toString())
+        if (fixedBody.isNotBlank()) {
+            latexCode = buildString {
+                appendLine(LatexAssembler.PREAMBLE)
+                appendLine()
+                appendLine(fixedBody)
+                appendLine()
+                append("\\end{document}")
+            }
+            compileLatexInternal()
         }
     }
 

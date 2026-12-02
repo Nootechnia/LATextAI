@@ -451,9 +451,13 @@ private fun LatexCodePane(
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp),
                 ) {
-                    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.padding(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                             Text(
                                 text = vm.compileError,
@@ -461,6 +465,14 @@ private fun LatexCodePane(
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                             )
+                        }
+                        FilledTonalButton(
+                            onClick = { vm.repairLatexWithAi() },
+                            enabled = !vm.isBusy,
+                        ) {
+                            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Reparar con IA", fontSize = 11.sp)
                         }
                         IconButton(onClick = { clipboardManager.setText(AnnotatedString(vm.compileError)) }) {
                             Icon(Icons.Default.ContentCopy, contentDescription = "Copiar error", modifier = Modifier.size(16.dp))

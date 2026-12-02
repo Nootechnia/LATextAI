@@ -1,0 +1,172 @@
+package latextai
+
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlinx.coroutines.runBlocking
+import latextai.config.ApiProvider
+import latextai.config.ConfigRefs
+import latextai.config.ConfigStore
+import latextai.config.InferenceMode
+import latextai.config.LocalPaths
+import latextai.latex.LatexAssembler
+import latextai.latex.LatexCompiler
+import latextai.llm.ImagePrep
+import latextai.llm.VisionLlmClient
+import latextai.local.LlamaBinaryManager
+import latextai.pdf.PdfRenderer
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+class CoreSuiteTest {
+
+    @Test
+    fun `local paths live inside dot-local and config roundtrips`(@TempDir tmp: Path) {
+        val localRoot = tmp.resolve(".local")
+        val paths = LocalPaths(localRoot)
+        paths.ensureDirs()
+
+        assertTrue(Files.isDirectory(paths.binDir))
+        assertTrue(Files.isDirectory(paths.modelsDir))
+        assertTrue(Files.isDirectory(paths.logsDir))
+        assertTrue(Files.isDirectory(paths.workDir))
+        assertTrue(paths.binDir.startsWith(localRoot))
+        assertTrue(paths.modelsDir.startsWith(localRoot))
+        assertTrue(paths.modelDirFor("qwen25-vl-3b").startsWith(paths.modelsDir))
+
+        val store = ConfigStore(paths)
+        val initial = store.load()
+        assertEquals(InferenceMode.LOCAL, initial.mode)
+
+        val updated = initial.copy(mode = InferenceMode.REMOTE, remoteModel = "gpt-4o-mini")
+        store.save(updated)
+        val reloaded = store.load()
+        assertEquals(InferenceMode.REMOTE, reloaded.mode)
+        assertEquals("gpt-4o-mini", reloaded.remoteModel)
+    }
+
+    @Test
+    fun `llama binary manager parses github release and detects platform suffix`() {
+        assertEquals("bin-ubuntu-x64.tar.gz", LlamaBinaryManager.platformSuffix("Linux", "amd64"))
+        assertEquals("bin-macos-arm64.tar.gz", LlamaBinaryManager.platformSuffix("Mac OS X", "aarch64"))
+        assertEquals("bin-win-cpu-x64.zip", LlamaBinaryManager.platformSuffix("Windows 11", "amd64"))
+
+        val sampleJson = """
+            [
+              {"tag_name": "draft-1", "draft": true, "assets": []},
+              {
+                "tag_name": "b12910",
+                "draft": false,
+                "assets": [
+                  {"name": "llama-b12910-bin-ubuntu-x64.tar.gz", "browser_download_url": "https://example.com/linux.tar.gz", "size": 12345},
+                  {"name": "llama-b12910-bin-win-cpu-x64.zip", "browser_download_url": "https://example.com/win.zip", "size": 23456}
+                ]
+              }
+            ]
+        """.trimIndent()
+
+        val linux = LlamaBinaryManager.parseLatestRelease(sampleJson, "bin-ubuntu-x64.tar.gz")
+        assertNotNull(linux)
+        assertEquals("b12910", linux!!.tag)
+        assertEquals("https://example.com/linux.tar.gz", linux.url)
+        assertEquals(12345L, linux.sizeBytes)
+    }
+
+    @Test
+    fun `vision llm client cleans latex fences and encodes data url`(@TempDir tmp: Path) {
+        val raw = "```latex\n\\documentclass{article}\n\\begin{document}Hola\\end{document}\n```"
+        assertEquals(
+            "\\documentclass{article}\n\\begin{document}Hola\\end{document}",
+            VisionLlmClient.extractLatex(raw),
+        )
+
+        val img = tmp.resolve("note.png")
+        Files.write(img, byteArrayOf(1, 2, 3, 4))
+        val dataUrl = VisionLlmClient.encodeImageAsDataUrl(img)
+        assertTrue(dataUrl.startsWith("data:image/png;base64,"))
+    }
+
+    @Test
+    fun `latex compiler wraps fragments and renders pdf when pdflatex exists`(@TempDir tmp: Path) = runBlocking {
+        val wrapped = LatexCompiler.withPreamble("x^2 + y^2 = z^2")
+        assertTrue(wrapped.contains("\\documentclass"))
+        assertTrue(wrapped.contains("\\end{document}"))
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+
+        val res = compiler.compile("Hola \$\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1\$.", "test-doc")
+        assertTrue(res.success, "Error compilando: ${res.errorSummary}")
+        assertNotNull(res.pdfFile)
+        assertTrue(Files.isRegularFile(res.pdfFile!!))
+
+        val pages = PdfRenderer.renderAllPages(res.pdfFile!!, dpi = 100f)
+        assertEquals(1, pages.size)
+        assertTrue(pages.first().pngBytes.isNotEmpty())
+        assertTrue(pages.first().width > 0)
+    }
+
+    @Test
+    fun `config refs resolve file and env and providers validate keys`(@TempDir tmp: Path) {
+        val keyFile = tmp.resolve("nvkey.txt")
+        Files.writeString(keyFile, "nvapi-secret\n")
+        assertEquals("nvapi-secret", ConfigRefs.resolve("{file:$keyFile}"))
+        assertEquals("", ConfigRefs.resolve("{env:LATEXTAI_VAR_QUE_NO_EXISTE}"))
+        assertEquals("plano", ConfigRefs.resolve("plano"))
+
+        val base = latextai.config.AppConfig().withProvider(ApiProvider.NVIDIA)
+        assertEquals("https://integrate.api.nvidia.com/v1", base.remoteBaseUrl)
+        assertTrue(base.validateRemote().any { it.contains("API key") })
+
+        val withKey = base.withKey(ApiProvider.NVIDIA, "{file:$keyFile}")
+        assertEquals("nvapi-secret", withKey.effectiveApiKey())
+        assertTrue(withKey.validateRemote().isEmpty())
+
+        // Ollama en localhost no exige key.
+        assertTrue(latextai.config.AppConfig().withProvider(ApiProvider.OLLAMA).validateRemote().isEmpty())
+    }
+
+    @Test
+    fun `image prep shrinks big image under provider limit`(@TempDir tmp: Path) {
+        val big = java.awt.image.BufferedImage(3000, 2000, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val rnd = java.util.Random(1)
+        for (y in 0 until 2000 step 2) for (x in 0 until 3000) big.setRGB(x, y, rnd.nextInt())
+        val png = tmp.resolve("big.png")
+        javax.imageio.ImageIO.write(big, "png", png.toFile())
+
+        val limit = ApiProvider.NVIDIA.maxImageBytes
+        val prepared = ImagePrep.prepare(png, limit)
+        assertNotNull(prepared)
+        assertTrue(prepared!!.bytes.size <= limit, "JPEG de ${prepared.bytes.size} bytes excede $limit")
+        assertEquals("image/jpeg", prepared.mime)
+    }
+
+    @Test
+    fun `app logger writes errors with causes into dot-local logs`(@TempDir tmp: Path) {
+        val logFile = tmp.resolve(".local/logs/latextai.log")
+        val logger = latextai.log.AppLogger(logFile)
+        logger.info("arranque")
+        val text = logger.error("Falló X", IllegalStateException("boom", RuntimeException("causa")), "detalle extra")
+        assertTrue(text.contains("boom") && text.contains("causa") && text.contains("detalle extra"))
+        val content = Files.readString(logFile)
+        assertTrue(content.contains("INFO") && content.contains("ERROR") && content.contains("boom"))
+    }
+
+    @Test
+    fun `assembler builds one document from pages and compiles`(@TempDir tmp: Path) = runBlocking {
+        val fenced = "```latex\n\\begin{definition}[Límite]\nUno\n\\end{definition}\n```"
+        val full = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\nDos \$x^2\$\n\\end{document}"
+        assertEquals("\\begin{definition}[Límite]\nUno\n\\end{definition}", LatexAssembler.extractBody(fenced))
+        assertEquals("Dos \$x^2\$", LatexAssembler.extractBody(full))
+
+        val doc = LatexAssembler.assemble(listOf(LatexAssembler.extractBody(fenced), LatexAssembler.extractBody(full)))
+        assertTrue(doc.indexOf("% --- Página 1 ---") < doc.indexOf("% --- Página 2 ---"))
+        assertTrue(doc.trimEnd().endsWith("\\end{document}"))
+        assertEquals(1, Regex("""\\begin\{document\}""").findAll(doc).count())
+
+        val compiler = LatexCompiler(tmp.resolve(".local/work"))
+        if (compiler.resolveEngine() == null) return@runBlocking
+        val res = compiler.compile(doc, "paginas")
+        assertTrue(res.success, "Error compilando: ${res.errorSummary}")
+    }
+}

@@ -303,10 +303,6 @@ class AppViewModel(
                     }
 
                     compileLatexInternal()
-                    if (compileError.isNotBlank()) {
-                        statusMessage = "Error en pdflatex; intentando autocorrección con IA…"
-                        repairLatexInternal(client)
-                    }
                 } finally {
                     client.close()
                 }
@@ -321,20 +317,40 @@ class AppViewModel(
         }
     }
 
-    /** Repara errores de sintaxis LaTeX usando el modelo activo (solo texto) y vuelve a compilar. */
+    /**
+     * Repara errores de sintaxis LaTeX:
+     * 1) Primero aplica sanitización determinista instantánea y recompila con pdflatex.
+     * 2) Solo si el error persiste, solicita reparación en streaming al modelo activo.
+     */
     fun repairLatexWithAi() {
         if (isBusy || latexCode.isBlank()) return
         activeJob = scope.launch {
             isBusy = true
             progressFraction = null
+            val original = latexCode
             try {
+                statusMessage = "Aplicando sanitización automática de LaTeX…"
+                val sanitizedBody = LatexAssembler.extractBody(original)
+                if (sanitizedBody.isNotBlank()) {
+                    val sanitizedDoc = wrapBody(sanitizedBody)
+                    if (sanitizedDoc != original) {
+                        latexCode = sanitizedDoc
+                        compileLatexInternal()
+                        if (compileError.isBlank()) {
+                            statusMessage = "LaTeX reparado y PDF compilado ✔"
+                            return@launch
+                        }
+                    }
+                }
+
                 val client = createActiveClient()
                 try {
-                    repairLatexInternal(client)
+                    repairLatexInternal(client, original)
                 } finally {
                     client.close()
                 }
             } catch (_: CancellationException) {
+                latexCode = original
                 statusMessage = "Reparación cancelada."
             } catch (e: Exception) {
                 reportError("Error reparando LaTeX con IA", e, partialOutput())
@@ -345,25 +361,34 @@ class AppViewModel(
         }
     }
 
-    private suspend fun repairLatexInternal(client: VisionLlmClient) {
+    private suspend fun repairLatexInternal(client: VisionLlmClient, source: String) {
         val err = compileError.ifBlank { "Corregí cualquier error de sintaxis LaTeX para pdflatex." }
-        logger.info("Iniciando reparación automática de LaTeX por error: ${err.lines().firstOrNull().orEmpty()}")
+        logger.info("Iniciando reparación con IA por error: ${err.lines().firstOrNull().orEmpty()}")
         statusMessage = "Reparando sintaxis LaTeX con IA…"
         val buffer = StringBuilder().also { lastBuffer = it }
-        client.repairLatexStream(latexCode, err).collect { delta ->
+        client.repairLatexStream(source, err).collect { delta ->
             buffer.append(delta)
+            statusMessage = "Reparando sintaxis LaTeX con IA… (${buffer.length} caracteres)"
+            val partial = LatexAssembler.extractBody(buffer.toString())
+            if (partial.isNotBlank()) {
+                latexCode = wrapBody(partial)
+            }
         }
         val fixedBody = LatexAssembler.extractBody(buffer.toString())
-        if (fixedBody.isNotBlank()) {
-            latexCode = buildString {
-                appendLine(LatexAssembler.PREAMBLE)
-                appendLine()
-                appendLine(fixedBody)
-                appendLine()
-                append("\\end{document}")
-            }
-            compileLatexInternal()
+        if (fixedBody.isBlank()) {
+            latexCode = source
+            error("El modelo devolvió una respuesta vacía al intentar reparar el LaTeX.")
         }
+        latexCode = wrapBody(fixedBody)
+        compileLatexInternal()
+    }
+
+    private fun wrapBody(body: String): String = buildString {
+        appendLine(LatexAssembler.PREAMBLE)
+        appendLine()
+        appendLine(body.trim())
+        appendLine()
+        append("\\end{document}")
     }
 
     fun compileLatex(silent: Boolean = false) {

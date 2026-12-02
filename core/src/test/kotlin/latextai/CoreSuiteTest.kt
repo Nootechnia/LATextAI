@@ -255,6 +255,56 @@ class CoreSuiteTest {
     }
 
     @Test
+    fun `huggingface client parses search hits, quantizations, and splits vision files`() {
+        val sampleJson = """
+            [
+              {"modelId": "Qwen/Qwen3-VL-8B-Instruct-GGUF", "downloads": 90000, "likes": 450, "pipeline_tag": "image-text-to-text", "gated": false},
+              {"id": "org/Gated-VL-GGUF", "downloads": 120, "likes": 5, "gated": "auto"}
+            ]
+        """.trimIndent()
+        val hits = latextai.local.HuggingFaceClient.parseSearchResponse(sampleJson)
+        assertEquals(2, hits.size)
+        assertEquals("Qwen/Qwen3-VL-8B-Instruct-GGUF", hits[0].id)
+        assertFalse(hits[0].gated)
+        assertTrue(hits[1].gated)
+
+        assertEquals("Q4_K_M", latextai.local.HuggingFaceClient.detectQuantization("Qwen3VL-8B-Instruct-Q4_K_M.gguf"))
+        assertEquals("Q8_0", latextai.local.HuggingFaceClient.detectQuantization("mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf"))
+        assertEquals("F16", latextai.local.HuggingFaceClient.detectQuantization("model-FP16.gguf"))
+
+        val files = listOf(
+            latextai.local.HfRepoFile("Qwen3VL-8B-Instruct-Q4_K_M.gguf", 5_030_000_000L),
+            latextai.local.HfRepoFile("mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf", 750_000_000L),
+        )
+        val inspect = latextai.local.HuggingFaceClient.splitVisionFiles("Qwen/Qwen3-VL-8B-Instruct-GGUF", files)
+        assertEquals(1, inspect.modelFiles.size)
+        assertEquals(1, inspect.mmprojFiles.size)
+        assertTrue(inspect.mmprojFiles.first().isMmproj)
+    }
+
+    @Test
+    fun `config store merges new default vision presets without losing custom models`(@TempDir tmp: Path) {
+        val paths = LocalPaths(tmp.resolve(".local"))
+        val store = ConfigStore(paths)
+        val custom = latextai.config.VisionModelPreset(
+            id = "custom-vlm",
+            label = "Custom VLM",
+            repo = "org/custom-gguf",
+            modelFile = "custom-Q4_K_M.gguf",
+            mmprojFile = "mmproj-Q8_0.gguf",
+            sizeGb = 3.2,
+        )
+        // Simula una config vieja que solo tenía qwen25-vl-3b y un modelo custom.
+        store.save(latextai.config.AppConfig(modelCatalog = listOf(custom), activeModelId = "custom-vlm"))
+        val reloaded = store.load()
+        val ids = reloaded.modelCatalog.map { it.id }.toSet()
+        assertTrue("qwen3-vl-8b" in ids)
+        assertTrue("qwen3-vl-4b" in ids)
+        assertTrue("custom-vlm" in ids)
+        assertEquals("custom-vlm", reloaded.activeModelId)
+    }
+
+    @Test
     fun `local llama server command includes vision and repeat penalty flags when supported`(@TempDir tmp: Path) {
         val cmd = latextai.local.LocalLlamaServer.buildCommand(
             binary = tmp.resolve("llama-server"),
